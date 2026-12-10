@@ -19,7 +19,7 @@ import java.util.Iterator;
 import java.util.Locale;
 
 final class Catalog {
-    private static final String AGENT = "GiroMusical/2.0 (https://github.com/pilot22751/giro-musical)";
+    private static final String AGENT = "GiroMusical/2.0 (https://github.com/pilot22751/giro)";
     private static final String MB = "https://musicbrainz.org/ws/2/";
     private static final String COMMONS = "https://commons.wikimedia.org/w/api.php";
     private static final String WD = "https://www.wikidata.org/wiki/Special:EntityData/";

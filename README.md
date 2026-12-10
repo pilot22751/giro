@@ -2,7 +2,7 @@
 
 Diário musical para Android. Importe seu histórico do Spotify e revisite artistas, faixas, álbuns e gêneros por dia, semana, mês ou ano.
 
-[Baixar Giro.apk](../../releases/latest/download/Giro.apk)
+[Baixar Giro.apk](https://github.com/pilot22751/giro/releases/latest/download/Giro.apk)
 
 ## O que tem no Giro
 
