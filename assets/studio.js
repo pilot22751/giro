@@ -161,13 +161,13 @@ function statsCards(stats, data, compare) {
   const difference=old ? (stats.ms-old)/old : null;
   const signed=difference===null ? "" : (difference>=0 ? "+" : "−")+PERCENT.format(Math.abs(difference));
   return `<div class="studio-kpis">
-    ${metricTile("Tempo ouvido",duration(stats.ms,true), signed ? signed+" frente ao período anterior" : "No período selecionado","violet")}
-    ${metricTile("Pico de escuta",top.ms ? hourLabel(top.i) : "—",top.ms ? duration(top.ms,true)+" nessa faixa horária":"Nenhum minuto registrado","rose")}
+    ${metricTile("Tempo ouvido",duration(stats.ms,true), signed ? signed+" frente ao período anterior" : "No período selecionado","accent")}
+    ${metricTile("Pico de escuta",top.ms ? hourLabel(top.i) : "—",top.ms ? duration(top.ms,true)+" nessa faixa horária":"Nenhum minuto registrado","mint")}
     ${metricTile("Regularidade",plural(stats.days,"dia","dias"),stats.streak ? "Maior sequência: "+plural(stats.streak,"dia","dias"):"Sem sequência","lime")}
-    ${metricTile("Faixas diferentes",count.format(data.tracks.length),comparisonLabel(data.tracks.length,compare?.model.tracks.length),"amber")}
-    ${metricTile("Reproduções",count.format(stats.count),comparisonLabel(stats.count,compare?.stats.count),"violet")}
+    ${metricTile("Faixas diferentes",count.format(data.tracks.length),comparisonLabel(data.tracks.length,compare?.model.tracks.length),"olive")}
+    ${metricTile("Reproduções",count.format(stats.count),comparisonLabel(stats.count,compare?.stats.count),"accent")}
     ${metricTile("Artistas diferentes",count.format(data.artists.length),comparisonLabel(data.artists.length,compare?.model.artists.length),"lime")}
-    ${metricTile("Álbuns diferentes",count.format(data.albums.length),comparisonLabel(data.albums.length,compare?.model.albums.length),"rose")}
+    ${metricTile("Álbuns diferentes",count.format(data.albums.length),comparisonLabel(data.albums.length,compare?.model.albums.length),"mint")}
   </div>`;
 }
 
@@ -292,10 +292,10 @@ function entityScreen() {
      ${native && artworkEnabled() && !descriptor.photo && !descriptor.pending ? button("Buscar imagem","refresh","studio:catalog","secondary small") : ""}</div>`;
   if (!selected.length) return header+toolbar+studioPanel("Sem escutas nesse recorte","Use o histórico todo para explorar.",empty("Sem reproduções","Escolha o histórico todo."));
   const details=`<div class="studio-kpis">
-    ${metricTile("Reproduções",count.format(stats.count),index>=0?"#"+(index+1)+" no seu ranking":"","violet")}
-    ${metricTile("Tempo ouvido",duration(stats.ms,true),plural(stats.days,"dia com escuta","dias com escuta"),"rose")}
+    ${metricTile("Reproduções",count.format(stats.count),index>=0?"#"+(index+1)+" no seu ranking":"","accent")}
+    ${metricTile("Tempo ouvido",duration(stats.ms,true),plural(stats.days,"dia com escuta","dias com escuta"),"mint")}
     ${metricTile("Participação",pct(stats.count,base.length),"Das reproduções no recorte","lime")}
-    ${metricTile("Pico por minutos",top.ms ? hourLabel(top.i) : "—",top.ms ? duration(top.ms,true)+" nesse horário":"","amber")}
+    ${metricTile("Pico por minutos",top.ms ? hourLabel(top.i) : "—",top.ms ? duration(top.ms,true)+" nesse horário":"","olive")}
     </div>`;
   const facts=`<div class="discovery-grid">
     ${insight("calendar","","Primeira escuta",fullDay.format(stats.first))}

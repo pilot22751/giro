@@ -3,7 +3,7 @@
 const trendCharts = new Map();
 const trendSeen = new WeakSet();
 const timelineDate = new Intl.DateTimeFormat("pt-BR",{day:"2-digit",month:"short",year:"2-digit"});
-const chartColors=["#bb8dff","#84e5b3","#fca979","#78c9f1","#ee92b2","#756383"];
+const chartColors=["var(--chart-plays)","var(--chart-minutes)","#c1d458","#4d9b82","#c5e5af","#697a70"];
 
 function elapsedRange(data, range, reference=now()) {
   if (!data.length) return null;
@@ -66,27 +66,31 @@ function plotTimeline(root) {
   ctx.setTransform(density,0,0,density,0,0);
   ctx.clearRect(0,0,w,h);
   const points=chart.points, selected=Number(slider.value);
+  const theme=getComputedStyle(root);
   const margin=40, x=i=>points.length===1?w/2:margin+i*(w-margin-10)/(points.length-1);
   const high=Math.max(1,...points.map(p=>Math.max(p.count,Math.ceil(p.ms/60000))));
   const scale=Math.pow(10,Math.floor(Math.log10(high)));
   const ceiling=Math.ceil(high/scale)*scale;
   const y=value=>h-12-value*(h-25)/ceiling;
+  ctx.setLineDash([]);
   ctx.textAlign="right";
   ctx.font="11px system-ui";
   for (let i=0;i<=3;i++) {
     const tick=ceiling*i/3, at=y(tick);
-    ctx.strokeStyle="#41354d";
+    ctx.strokeStyle=theme.getPropertyValue("--outline").trim();
     ctx.lineWidth=1;
     ctx.beginPath();ctx.moveTo(margin,at);ctx.lineTo(w-9,at);ctx.stroke();
-    ctx.fillStyle="#c5b1d0";ctx.fillText(count.format(Math.round(tick)),margin-5,at+3);
+    ctx.fillStyle=theme.getPropertyValue("--sub").trim();ctx.fillText(count.format(Math.round(tick)),margin-5,at+3);
   }
-  const draw=(tone,amount)=>{
+  const draw=(color,amount,dashes)=>{
+    const tone=theme.getPropertyValue(color).trim();
+    ctx.setLineDash(dashes);
     ctx.strokeStyle=tone;ctx.lineWidth=2;ctx.lineJoin="round";ctx.beginPath();
     points.forEach((item,i)=>i===0?ctx.moveTo(x(i),y(amount(item))):ctx.lineTo(x(i),y(amount(item))));
     ctx.stroke();ctx.fillStyle=tone;ctx.beginPath();ctx.arc(x(selected),y(amount(points[selected])),4,0,Math.PI*2);ctx.fill();
   };
-  draw(chartColors[0],point=>point.count);
-  draw(chartColors[1],point=>point.ms/60000);
+  draw("--chart-plays",point=>point.count,[]);
+  draw("--chart-minutes",point=>point.ms/60000,[5,3]);
   const point=points[selected];
   root.querySelector("output").textContent=`${timelineDate.format(point.start)}${+point.start===+point.end?"":` a ${timelineDate.format(point.end)}`} · ${count.format(point.count)} rep. · ${duration(point.ms,true)}`;
 }
@@ -113,7 +117,7 @@ function trendSection(data,range) {
   const playAverage=count.format(Math.round(model.total/daily.days));
   const minuteAverage=count.format(Math.round(model.ms/60000/daily.days));
   return studioPanel("Médias por dia","Todos os dias do recorte até hoje, inclusive os sem escuta.",
-    `<div class="discovery-grid">${metricTile("Reproduções por dia",playAverage,"","violet")}${metricTile("Minutos por dia",minuteAverage,"","lime")}</div>`)
+    `<div class="discovery-grid">${metricTile("Reproduções por dia",playAverage,"","accent")}${metricTile("Minutos por dia",minuteAverage,"","mint")}</div>`)
     +studioPanel("Escutas ao longo do tempo",daily.step===1?"Um ponto por dia.":"Escutas agrupadas em blocos de "+daily.step+" dias.",
       timelineMarkup("daily",daily))
     +studioPanel("Escutas acumuladas","Soma progressiva a partir do primeiro dia do recorte.",

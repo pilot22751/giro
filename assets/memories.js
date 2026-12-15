@@ -200,7 +200,7 @@ function recapStory(data,label) {
     <h3>O que ficou no replay</h3><div class="story-portraits">
     ${track ? pictureTile(track,"tracks","Faixa mais repetida") : ""}
     ${artist ? pictureTile(artist,"artists","Artista mais ouvido") : ""}</div>
-    <div class="story-totals">${metricTile("Tempo ouvido",duration(data.ms,true),"","violet")}
+    <div class="story-totals">${metricTile("Tempo ouvido",duration(data.ms,true),"","accent")}
     ${metricTile("Reproduções",count.format(data.total),"","lime")}</div></div>`,
     button("Compartilhar resumo","upload","memory:shareRecap","primary small"));
   hydrateArtwork();

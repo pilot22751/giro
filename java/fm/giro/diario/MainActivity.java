@@ -43,9 +43,11 @@ public final class MainActivity extends Activity {
     private final ExecutorService disk = Executors.newSingleThreadExecutor();
     private final ExecutorService catalogExecutor = Executors.newSingleThreadExecutor();
     private final ExecutorService network = Executors.newSingleThreadExecutor();
+    private final ExecutorService chatNetwork = Executors.newSingleThreadExecutor();
     private WebView web;
     private History history;
     private Spotify spotify;
+    private NvidiaChat nvidia;
     private ServerSocket authSocket;
     private Catalog catalog;
 
@@ -54,6 +56,7 @@ public final class MainActivity extends Activity {
         history = new History(this);
         spotify = new Spotify(this);
         catalog = new Catalog(this);
+        nvidia = new NvidiaChat(this);
         getSharedPreferences("openai", MODE_PRIVATE).edit().remove("key").apply();
         loadPage();
     }
@@ -65,7 +68,7 @@ public final class MainActivity extends Activity {
             showWebViewError();
             return;
         }
-        web.setBackgroundColor(0xff0d0b13);
+        web.setBackgroundColor(0xff090b0a);
         web.getSettings().setJavaScriptEnabled(true);
         web.getSettings().setDomStorageEnabled(true);
         web.getSettings().setAllowFileAccess(false);
@@ -151,6 +154,7 @@ public final class MainActivity extends Activity {
         disk.shutdown();
         network.shutdown();
         catalogExecutor.shutdownNow();
+        chatNetwork.shutdownNow();
         if (web != null) web.destroy();
         super.onDestroy();
     }
@@ -171,6 +175,10 @@ public final class MainActivity extends Activity {
                     case "clear": execute(disk, id, () -> { history.clear(); return true; }); break;
                     case "spotifyStatus": execute(network, id, () -> spotify.status()); break;
                     case "recent": execute(network, id, () -> spotify.recent()); break;
+                    case "nvidiaStatus": execute(chatNetwork, id, () -> nvidia.status()); break;
+                    case "nvidiaConfigure": execute(chatNetwork, id, () -> nvidia.configure(data)); break;
+                    case "nvidiaRemove": execute(chatNetwork, id, () -> nvidia.remove()); break;
+                    case "nvidiaComplete": execute(chatNetwork, id, () -> nvidia.complete(data)); break;
                     case "suggestGenres": execute(catalogExecutor, id, () -> suggestGenres(data.getString("artist"))); break;
                     case "artistCatalog": execute(catalogExecutor, id, () -> catalog.artist(data.getString("artist"),
                         data.optString("title"), data.optString("album"))); break;
@@ -352,7 +360,7 @@ public final class MainActivity extends Activity {
     private static void browserResponse(Socket socket, int status, String text) throws IOException {
         byte[] body = ("<!doctype html><html lang='pt-BR'><meta charset='utf-8'>"
             + "<meta name='viewport' content='width=device-width, initial-scale=1'><title>Giro</title>"
-            + "<body style='margin:10vh auto;padding:24px;max-width:460px;background:#110d1b;color:#ede1ff;font:20px system-ui'>"
+            + "<body style='margin:10vh auto;padding:24px;max-width:460px;background:#090b0a;color:#f1f8f3;font:20px system-ui'>"
             + "<h1>Giro</h1><p>" + text + "</p></body></html>").getBytes(StandardCharsets.UTF_8);
         OutputStream out = socket.getOutputStream();
         out.write(("HTTP/1.1 " + status + (status == 200 ? " OK" : " Error")
@@ -390,6 +398,7 @@ public final class MainActivity extends Activity {
         switch (target) {
             case "export": url = "https://www.spotify.com/account/privacy/"; break;
             case "dashboard": url = "https://developer.spotify.com/dashboard"; break;
+            case "nvidia": url = "https://build.nvidia.com/nvidia/nemotron-3.5-bolt-e4b"; break;
             case "policy": url = "https://developer.spotify.com/policy"; break;
             default:
                 Uri external = Uri.parse(target);

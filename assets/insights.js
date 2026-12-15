@@ -46,7 +46,7 @@ function movementPhrase(comparison, id) {
   if (!after) return {item:before,tone:"rose",title:`Saiu do ranking`,
     text:`${name} estava em ${before.rank}º e ficou sem reproduções no segundo período.`};
   const delta=before.rank-after.rank;
-  return {item:after,tone:delta>0?"lime":delta<0?"rose":"violet",
+  return {item:after,tone:delta>0?"lime":delta<0?"rose":"accent",
     title:delta===0?`Ficou em #${after.rank}`:`#${before.rank} → #${after.rank}`,
     text:`${name} ${delta>0?"subiu":delta<0?"caiu":"se manteve no ranking"} ${delta!==0?`do ${before.rank}º para o ${after.rank}º lugar`:`em ${after.rank}º`}. Foram ${measures(before[unit])} no primeiro período e ${measures(after[unit])} no segundo.${delta>=5 && after[unit]>before[unit] ? " Que virada!" : ""}`};
 }
@@ -63,9 +63,9 @@ function insightStories(comparison) {
   return [
     rises.length ? movementPhrase(comparison,rises[0].id) : null,
     entrants.length ? movementPhrase(comparison,entrants[0].id) : null,
-    {tone:diff>=0?"violet":"rose",title:diff===0?`${active} artistas`:`${diff>0?"+":""}${diff} artistas`,
+    {tone:diff>=0?"accent":"rose",title:diff===0?`${active} artistas`:`${diff>0?"+":""}${diff} artistas`,
       text:`Você ouviu ${before.artists.length} artistas diferentes no primeiro período e ${active} no segundo.`},
-    {tone:"amber",title:duration(Math.abs(after.ms-before.ms),true)+(after.ms>=before.ms?" a mais":" a menos"),
+    {tone:"olive",title:duration(Math.abs(after.ms-before.ms),true)+(after.ms>=before.ms?" a mais":" a menos"),
       text:`${duration(before.ms,true)} no primeiro período e ${duration(after.ms,true)} no segundo.`}
   ].filter(Boolean);
 }

@@ -346,20 +346,26 @@ function chatMovement(plan,archive,question) {
 
 function chatScreen() {
   chatReset();
+  const online=nvidiaSettings?.enabled===true;
   const example=isDemo()?"Billie Eilish":model && model.artists[0] ? model.artists[0].name : "um artista";
   const suggestions=["Quem mais subiu no ranking entre as semanas?",`Qual a porcentagem de streams de ${example}?`,
     "Qual álbum eu mais ouvi?","Quantos artistas diferentes ouvi por semana?","Quais artistas descobri neste mês?"];
-  return welcome("Chat musical","Seu histórico responde, mesmo offline.")+insightDeck()+
+  return welcome("Chat musical",online?"Converse sobre sua música com a NVIDIA.":"Seu histórico responde, mesmo offline.")+insightDeck()+
     `<section class="chat-shell"><div class="chat-top"><span class="tile-icon">${icon("chat")}</span><div><h2>Conversa com o Giro</h2>
-      <p>Perguntas e cálculos no aparelho</p></div>
-      ${chatLog.length ? button("Nova conversa","refresh","chat:clear","secondary small") : ""}</div>
+      <p>${online?"NVIDIA ativa · Estatísticas calculadas no aparelho":"Modo offline · Cálculos no aparelho"}</p></div>
+      <div class="chat-tools">
+        ${native ? button("NVIDIA",null,"chat:nvidiaSettings","secondary small","",chatBusy) : ""}
+        ${chatLog.length ? button("Nova conversa",null,"chat:clear","secondary small","",chatBusy) : ""}</div></div>
     <div class="chat-thread" role="log" aria-live="polite">${chatLog.length ? chatLog.map(entry=>{
       const links=(entry.links || []).map(item=>{
         const i=listActions.push({type:"group",item:item.item,kind:item.kind})-1;
         return button(item.item.name,"right","row","secondary small",i);
       }).join("");
-      return `<div class="chat-message ${entry.role}"><small>${entry.role==="user"?"Você":"Giro"}</small><p>${esc(entry.text)}</p>
+      const name=entry.role==="user"?"Você":entry.remote?"Giro · NVIDIA":"Giro";
+      return `<div class="chat-message ${entry.role}"><small>${name}</small><p>${esc(entry.text)}</p>
         ${entry.period ? `<span class="chat-scope">${esc(capital(entry.period))} · Cálculo local</span>`:""}
+        ${entry.note ? `<span class="chat-scope">${esc(entry.note)}</span>`:""}
+        ${entry.verifiedText && entry.verifiedText!==entry.text ? `<details class="chat-facts"><summary>Dados calculados pelo Giro</summary><p>${esc(entry.verifiedText)}</p></details>`:""}
         ${links ? `<div class="actions chat-links">${links}</div>`:""}</div>`;
     }).join("") : `<div class="chat-welcome"><span class="tile-icon">${icon("spark")}</span><h3>O que mudou na sua trilha sonora?</h3>
       <p>Pergunte pelo ranking de um artista, compare duas semanas ou continue com “e no mês passado?”.</p></div>`}
@@ -380,16 +386,32 @@ function renderChatUpdate() {
 async function sendChat(question) {
   question=question.trim().slice(0,450);
   if (!question || chatBusy) return;
+  if (/^nvapi-[A-Za-z0-9_-]{16,}$/.test(question)) {
+    toast("Salve a chave em Chat → NVIDIA.");
+    renderChatUpdate();
+    return;
+  }
   chatReset();
   const token=revision;
   chatBusy=true;
-  chatLog.push({role:"user",text:question});
+  const userMessage={role:"user",text:question};
+  chatLog.push(userMessage);
   renderChatUpdate();
   try {
-    const archive=await completeHistory();
+    const [archive,settings]=await Promise.all([completeHistory(),readNvidiaSettings().catch(()=>null)]);
     if (revision!==token) return;
-    const plan=parseQuestion(question,archive);
-    const answer=chatAnswer(plan,archive,question);
+    let plan=parseQuestion(question,archive), answer;
+    if (settings?.enabled) {
+      userMessage.remote=true;
+      try {
+        const result=await nvidiaResponse(question,plan,archive,token);
+        if (!result || revision!==token) return;
+        ({plan,answer}=result);
+      } catch (error) {
+        if (revision!==token) return;
+        answer=offlineNvidiaAnswer(chatAnswer(plan,archive,question),error);
+      }
+    } else answer=chatAnswer(plan,archive,question);
     if (plan.metric!=="unsupported") lastChatPlan=plan;
     chatLog.push({role:"assistant",...answer});
   } catch (error) {
@@ -402,6 +424,8 @@ async function sendChat(question) {
 
 async function chatAction(action,value) {
   if (action==="prompt") await sendChat(value);
+  else if (action==="nvidiaSettings") await openNvidiaSettings();
+  else if (action==="nvidiaRemove") await saveNvidiaSettings($("#nvidia-form"),true);
   else if (action==="clear" && !chatBusy) {
     chatLog.length=0;
     lastChatPlan=null;

@@ -53,7 +53,7 @@ const paths = {
   spotify:'<circle cx="12" cy="12" r="10"/><path d="M6.5 9.6c4.1-1.3 8.3-.8 11.6 1.2M7.6 13c3.4-.9 6.6-.5 9.5 1M8.8 16.1c2.4-.5 4.7-.2 7 1"/>'
 };
 const icon = (n) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths[n] || paths.music}</svg>`;
-const palette = [["#422b63","#e6c2ff"],["#643246","#ffb5cc"],["#264449","#9ee7dd"],["#52402c","#ffca95"],["#36466a","#b9cdff"],["#3d492f","#d6efa3"]];
+const palette = [["#245a3d","#baf3ce"],["#455534","#def0ae"],["#2a5751","#a5ebe1"],["#3a5845","#d3edda"],["#22513c","#9ee9c2"],["#536044","#e1f0c2"]];
 const pending = new Map();
 let command = 0;
 let toastTimer;
@@ -351,7 +351,7 @@ function insights(m) {
   return `<section class="section"><div class="section-head"><h2>Nas entrelinhas</h2></div><div class="insight-grid">
     ${insight("time","",hourLabel(GiroAnalytics.most(GiroAnalytics.summarize(rows).hours).i),"Horário com mais minutos ouvidos")}
     ${insight("repeat","green",m.tracks[0].name,`A mais repetida · ${plural(m.tracks[0].count,"reprodução","reproduções")}`)}
-    ${insight("calendar","amber",plural(m.dates,"dia com música","dias com música"),"Dias com ao menos uma reprodução no período")}
+    ${insight("calendar","mint",plural(m.dates,"dia com música","dias com música"),"Dias com ao menos uma reprodução no período")}
   </div></section>`;
 }
 
@@ -502,7 +502,7 @@ function render() {
   main.setAttribute("aria-busy",String(!model && state.tab!=="library" && state.tab!=="chat"));
   hydrateArtwork();
   drawTimelines();
-  if (!entityView()) {prepareAnalysis();prepareMemories();prepareInsights();}
+  if (!entityView()) {prepareAnalysis();prepareMemories();prepareInsights();prepareNvidiaChat();}
 }
 async function refresh(keepScroll=true) {
   const token=++generation;
@@ -834,6 +834,11 @@ document.addEventListener("submit",async event=>{
   if (event.target.id==="chat-compose") {
     event.preventDefault();
     await sendChat(new FormData(event.target).get("question"));
+    return;
+  }
+  if (event.target.id==="nvidia-form") {
+    event.preventDefault();
+    await saveNvidiaSettings(event.target);
     return;
   }
   if (event.target.id!=="spotify-form") return;

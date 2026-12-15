@@ -2,14 +2,14 @@
 
 Diário musical para Android. Importe seu histórico do Spotify e revisite artistas, faixas, álbuns e gêneros por dia, semana, mês ou ano.
 
-[Baixar Giro 3.0 para Android](https://github.com/pilot22751/giro/raw/refs/tags/v3.0.0/downloads/Giro.apk)
+[Baixar Giro 3.0.1 para Android](https://github.com/pilot22751/giro/raw/refs/tags/v3.0.1/downloads/Giro.apk)
 
 ## O que tem no Giro
 
 - **Cápsula do Tempo** com o mesmo dia em anos anteriores, marcos no seu ranking pessoal, faixas que saíram da sua rotação e artistas recém-descobertos. Guarde uma seleção musical e uma mensagem para reabrir em 7, 30 ou 90 dias.
 - **Recaps visuais** por dia, semana, mês e ano, com arquivo por calendário e compartilhamento de resumo.
 - **Oito jogos** baseados no histórico. Jogue Blind Ranking de artistas, faixas e álbuns, Quiz musical, Duelo de escutas, Reconheça a capa, Linha do tempo, Qual veio depois?, Memória musical e Palpite de minutos. Há desafios de três períodos, XP, níveis e conquistas guardados no aparelho.
-- **Chat musical local** com perguntas em português sobre participação, tempo ouvido, horários, álbuns, comparações entre datas e mudanças de posição nos rankings. O assistente interpreta as consultas com regras locais e calcula cada resposta a partir dos registros importados.
+- **Chat musical** com perguntas em português sobre participação, tempo ouvido, horários, álbuns, comparações entre datas e mudanças de posição nos rankings. O modo offline interpreta as consultas com regras locais. No Android, o modo NVIDIA pode interpretar e redigir respostas usando os cálculos do Giro.
 - **Artistas, faixas e álbuns** com participação no histórico, primeiras e últimas escutas, rankings, favoritos e reproduções individuais. Na Biblioteca, veja os álbuns que você avaliou.
 - **Análise** com relógio de 24 horas, mapa semanal, evolução diária e acumulada, gráficos por gênero, participação por artista e médias por dia. Os indicadores de pulos, modo aleatório e escuta offline usam os registros que incluem esses campos.
 - **Imagens** com capas do Cover Art Archive, metadados do MusicBrainz e Wikidata e retratos licenciados do Wikimedia Commons. O Giro gera miniaturas quando o catálogo não tem uma imagem verificável.
@@ -23,6 +23,8 @@ Diário musical para Android. Importe seu histórico do Spotify e revisite artis
 A aba **Biblioteca → Spotify** oferece consulta de escutas recentes com um Client ID da Web API. Cadastre `http://127.0.0.1:43827/callback` como URI de retorno e autorize a conta no navegador. Os dados da consulta ficam nessa aba. As estatísticas e os recaps usam os arquivos importados. [Política de desenvolvimento do Spotify](https://developer.spotify.com/policy)
 
 No **Chat**, experimente “qual porcentagem dos meus streams foi de Beyoncé?” ou “como The Beatles subiu entre as semanas?”. Para comparar rankings de duas semanas específicas, informe duas datas com dia, mês e ano.
+
+Para usar um modelo online no Android, abra **Chat → NVIDIA**, cole uma chave de API e marque **Usar NVIDIA nas respostas do Chat**. O modelo padrão é `nvidia/nemotron-3.5-bolt-e4b`. O app envia a pergunta, um trecho da conversa online e o resultado resumido usado na resposta. A chave fica criptografada no aparelho. [Obter chave de API no NVIDIA Build](https://build.nvidia.com/nvidia/nemotron-3.5-bolt-e4b)
 
 ## Como os números são calculados
 
