@@ -224,7 +224,60 @@ final class History extends SQLiteOpenHelper {
         return play;
     }
 
+    private static final String LB_REASON = "listenbrainz_unknown_duration";
+
+    Result readListenBrainz(JSONArray rows) throws Exception {
+        Result result = new Result();
+        SQLiteDatabase db = getWritableDatabase();
+        db.beginTransaction();
+        try {
+            for (int i = 0; i < rows.length(); i++) {
+                JSONObject row = rows.getJSONObject(i);
+                Play p = new Play();
+                p.ts = row.getLong("ts"); p.ms = 0; p.precise = true;
+                p.title = row.optString("title"); p.artist = row.optString("artist");
+                p.album = row.optString("album"); p.uri = row.optString("uri"); p.reason = LB_REASON;
+                if (!p.valid()) continue;
+                if (matchingListen(db, p, false) != -1 || matchingListen(db, p, true) != -1) { result.duplicate++; continue; }
+                save(db, p, result);
+            }
+            db.setTransactionSuccessful();
+        } finally { db.endTransaction(); }
+        return result;
+    }
+
+    private static long matchingListen(SQLiteDatabase db, Play p, boolean lbOnly) {
+        long minute = Math.floorDiv(p.ts, 60000L) * 60000L;
+        long match = -1;
+        String[] args = {Long.toString(minute-2000), Long.toString(minute+62000),
+            normalize(p.title), p.uri};
+        try (Cursor c = db.rawQuery("SELECT id,ts,uri,artist_key,precise,reason FROM plays WHERE ts>=? AND ts<? " +
+            "AND (name_key=? OR (uri<>'' AND uri=?))", args)) {
+            while (c.moveToNext()) {
+                boolean local = LB_REASON.equals(c.getString(5));
+                if (lbOnly != local) continue;
+                String uri = c.getString(2);
+                if (!p.uri.isEmpty() && !uri.isEmpty()) {
+                    if (!p.uri.equals(uri)) continue;
+                } else {
+                    String a = normalize(p.artist), b = c.getString(3);
+                    if (!a.equals(b) && !a.startsWith(b+", ") && !b.startsWith(a+", ")) continue;
+                }
+                long t = c.getLong(1);
+                boolean precise = c.getInt(4) == 1 && p.precise;
+                if (precise ? Math.abs(t-p.ts)>2000 : Math.floorDiv(t,60000)!=Math.floorDiv(p.ts,60000)) continue;
+                if (match != -1) return -1;
+                match = c.getLong(0);
+            }
+        }
+        return match;
+    }
+
     private static void save(SQLiteDatabase db, Play play, Result result) {
+        if (!LB_REASON.equals(play.reason)) {
+            long match = matchingListen(db, play, true);
+            if (match != -1) db.delete("plays", "id=?", new String[]{Long.toString(match)});
+        }
         String nameKey = normalize(play.title);
         String artistKey = normalize(play.artist);
         long minute = Math.floorDiv(play.ts, 60000L) * 60000L;
