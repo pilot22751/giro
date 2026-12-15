@@ -234,11 +234,22 @@ final class History extends SQLiteOpenHelper {
             for (int i = 0; i < rows.length(); i++) {
                 JSONObject row = rows.getJSONObject(i);
                 Play p = new Play();
-                p.ts = row.getLong("ts"); p.ms = 0; p.precise = true;
+                p.ts = row.getLong("ts"); p.ms = Math.max(0,row.optLong("played",-1)); p.precise = true;
                 p.title = row.optString("title"); p.artist = row.optString("artist");
                 p.album = row.optString("album"); p.uri = row.optString("uri"); p.reason = LB_REASON;
                 if (!p.valid()) continue;
-                if (matchingListen(db, p, false) != -1 || matchingListen(db, p, true) != -1) { result.duplicate++; continue; }
+                if (matchingListen(db, p, false) != -1) { result.duplicate++; continue; }
+                long existing = matchingListen(db, p, true);
+                if (existing != -1) {
+                    if (p.ms > 0) {
+                        ContentValues change = new ContentValues();
+                        change.put("ms",p.ms);
+                        int updated = db.update("plays",change,"id=? AND ms=0",new String[]{Long.toString(existing)});
+                        result.updated += updated;
+                        if (updated == 0) result.duplicate++;
+                    } else result.duplicate++;
+                    continue;
+                }
                 save(db, p, result);
             }
             db.setTransactionSuccessful();
