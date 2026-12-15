@@ -65,6 +65,32 @@ let libraryStatus = "";
 let recentRows = null;
 let loadingRecent = false;
 let spotifyConnected = false;
+let lb = {user:"",last:0}, lbBusy=false, lbMessage="", lbNext=0;
+async function syncLB(force=false) {
+  if (!native || lbBusy || importBusy || (!force && (document.hidden || Date.now()<lbNext))) return;
+  lbBusy=true;
+  lbNext=Date.now()+300000;
+  try {
+    lb=await call("lbStatus");
+    if (!lb.user) return;
+    if (force && state.tab==="library") render();
+    const result=await call("lbSync");
+    lb=await call("lbStatus");
+    lbMessage=result.added ? result.added+" novas escutas sincronizadas." : "Histórico sincronizado; nenhuma escuta nova.";
+    if (result.added || result.updated) {
+      const wasEmpty=!info.total;
+      await readInfo(); revision++;
+      if (wasEmpty && info.max) { state.at=midnight(new Date(info.max)); archiveYear=state.at.getFullYear(); }
+      await refresh();
+    }
+    if (force) toast(lbMessage);
+  } catch(error) {
+    lbMessage=error.message;
+    // Some pages may already have been saved; reload the local view.
+    try { await readInfo(); revision++; await refresh(); } catch(ignored) {}
+    if (force) toast(lbMessage);
+  } finally { lbBusy=false; if (state.tab==="library" && lb.user) render(); }
+}
 let spotifyPending = false;
 let spotifyClient = "";
 let importBusy = false;
@@ -482,11 +508,20 @@ function library() {
       <p>O histórico importado fica no dispositivo. Os gêneros podem ser preenchidos em <strong>Explorar → Artistas</strong>.</p></details>
     </section>
     <section class="panel library-card"><span class="tile-icon green">${icon("spotify")}</span><h2>Spotify</h2>
-      <p>Autorize a consulta direta às suas reproduções recentes. As estatísticas e os recaps são calculados com os arquivos que você importa.</p>
+      <p>Autorize a consulta direta às suas reproduções recentes. Esta consulta é apenas visual; use a sincronização automática abaixo para alimentar os gráficos.</p>
       ${recent}
     </section>
+    ${native ? `<section class="panel library-card"><h2>Sincronização automática</h2>
+      <p>Conecte o Spotify ao ListenBrainz uma vez e informe abaixo seu usuário MusicBrainz. O Giro consulta o histórico público escolhido ao abrir e a cada cinco minutos enquanto estiver visível. Nenhuma permissão de notificações é solicitada.</p>
+      <p>O histórico do ListenBrainz é público. As reproduções novas contam nos rankings, mas não incluem minutos efetivamente ouvidos; os minutos conhecidos continuam vindo dos arquivos.</p>
+      ${button("Conectar Spotify no ListenBrainz","link","open","secondary small","listenbrainz")}
+      ${lb.user ? `<p>Usuário: ${esc(lb.user)} · ${lb.last ? "Última sincronização: "+esc(new Date(lb.last).toLocaleString("pt-BR")) : "Ainda não sincronizado"}</p>
+        <div class="actions">${button(lbBusy?"Sincronizando…":"Sincronizar agora","refresh","lbSync","green","",lbBusy)}${button("Desconectar",null,"lbDisconnect","secondary small","",lbBusy)}</div>`
+        : `<label class="field">Usuário ListenBrainz<input id="lb-user" maxlength="100" autocomplete="off" placeholder="Seu nome de usuário"></label>
+        ${button("Vincular histórico",null,"lbConnect","green","",lbBusy)}`}
+      <p role="status">${esc(lbMessage)}</p></section>` : ""}
   </div>${nowPlaying}
-  <section class="section panel"><div class="panel-head"><div><h2>Dados locais</h2><p>${info.total ? plural(info.total,"reprodução importada","reproduções importadas") : isDemo() ? "A biblioteca está exibindo dados fictícios." : "Nenhuma reprodução importada."}</p></div></div>
+  <section class="section panel"><div class="panel-head"><div><h2>Dados locais</h2><p>${info.total ? plural(info.total,"reprodução registrada","reproduções registradas") : isDemo() ? "A biblioteca está exibindo dados fictícios." : "Nenhuma reprodução importada."}</p></div></div>
     <div class="actions">
       ${info.total ? button("Apagar histórico",null,"clearDialog","danger small") : button(isDemo()?"Ocultar exemplo":"Ativar exemplo",null,"demo","secondary small")}
     </div></section>
@@ -547,7 +582,7 @@ function chooseTab(tab) {
   state.limit=30;
   state.query="";
   refresh(false);
-  if (tab==="library" && native) updateSpotify(recentRows===null);
+  if (tab==="library" && native) {updateSpotify(recentRows===null); call("lbStatus").then(value=>{lb=value;if(state.tab==="library")render();}).catch(()=>{});syncLB();}
 
 }
 function changeDate(date) {
@@ -789,6 +824,19 @@ async function action(name, v) {
       break;
     case "copy": await call("copyRedirect");toast("Endereço copiado.");break;
     case "recent": await fetchRecent();break;
+    case "lbConnect": {
+      if(lbBusy) break;
+      const user=$("#lb-user")?.value.trim();
+      if(!user) {toast("Informe seu usuário ListenBrainz.");break;}
+      lbBusy=true;
+      try {lb=await call("lbConnect",{user});} finally {lbBusy=false;}
+      await syncLB(true);break;
+    }
+    case "lbSync": await syncLB(true);break;
+    case "lbDisconnect": {
+      if(lbBusy) break;
+      lb=await call("lbDisconnect");lbMessage="Desconectado; escutas já salvas foram preservadas.";render();break;
+    }
     case "cancelSpotify":
       await call("cancelSpotify");spotifyPending=false;render();break;
     case "disconnect":
@@ -881,4 +929,10 @@ window.giroBack=()=>{
     }
   } catch(error) { toast(error.message); }
   await refresh();
+  if(native) {
+    syncLB();
+    setInterval(()=>syncLB(),60000);
+    document.addEventListener("visibilitychange",()=>{if(!document.hidden)syncLB();});
+    window.addEventListener("focus",()=>syncLB());
+  }
 })();
