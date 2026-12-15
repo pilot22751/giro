@@ -4,7 +4,7 @@ on:
     branches:
       - fix/listenbrainz-sync
     paths-ignore:
-      - 'downloads/Giro-3.0.4.apk'
+      - 'downloads/Giro-3.0.5.apk'
   workflow_dispatch:
 permissions:
   contents: write
@@ -35,20 +35,21 @@ jobs:
       - name: Verificar JavaScript e compilar
         run: |
           for file in assets/*.js; do node --check "$file"; done
+          node tests/listening-sync.test.js
           bash build.sh
       - name: Disponibilizar APK experimental
         uses: actions/upload-artifact@v4
         with:
-          name: Giro-3.0.4
+          name: Giro-3.0.5
           path: build/Giro.apk
           if-no-files-found: error
       - name: Publicar APK na branch de prévia
         run: |
           mkdir -p downloads
-          cp build/Giro.apk downloads/Giro-3.0.4.apk
+          cp build/Giro.apk downloads/Giro-3.0.5.apk
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add downloads/Giro-3.0.4.apk
+          git add downloads/Giro-3.0.5.apk
           git diff --cached --quiet && exit 0
-          git commit -m "Publica APK Giro 3.0.4"
+          git commit -m "Publica APK Giro 3.0.5"
           git push origin HEAD:fix/listenbrainz-sync
