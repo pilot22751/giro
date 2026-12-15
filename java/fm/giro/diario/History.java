@@ -224,7 +224,56 @@ final class History extends SQLiteOpenHelper {
         return play;
     }
 
+    private static final String LOCAL_REASON = "giro_local";
+
+    // The timestamp is the last observed moment of playback; duration is measured
+    // locally, never inferred from the track's catalogue length.
+    void recordLocal(long ts, long ms, String title, String artist, String album, String uri) {
+        Play play = new Play();
+        play.ts = ts; play.ms = ms; play.title = title; play.artist = artist;
+        play.album = album; play.uri = uri; play.precise = true; play.reason = LOCAL_REASON;
+        if (!play.valid()) return;
+        SQLiteDatabase db = getWritableDatabase();
+        db.beginTransaction();
+        try {
+            // Imported records are authoritative. If a matching export was
+            // already imported, do not add another estimated local observation.
+            long match = findOverlap(db, play, false);
+            if (match == -1) save(db, play, new Result());
+            db.setTransactionSuccessful();
+        } finally { db.endTransaction(); }
+    }
+
+    private static long findOverlap(SQLiteDatabase db, Play play, boolean localOnly) {
+        // Match narrowly by time, duration and track identity. If ambiguous,
+        // preserve both rather than deleting a distinct reproduction.
+        long tolerance = play.precise ? 10000L : 60000L;
+        String query = "SELECT id,ts,ms,uri,reason FROM plays WHERE ts>=? AND ts<=? AND " +
+            "((name_key=? AND artist_key=?) OR (uri<>'' AND uri=?))";
+        String[] args = {Long.toString(play.ts-tolerance), Long.toString(play.ts+tolerance),
+            normalize(play.title), normalize(play.artist), play.uri};
+        long match = -1;
+        try (Cursor c = db.rawQuery(query, args)) {
+            while (c.moveToNext()) {
+                boolean local = LOCAL_REASON.equals(c.getString(4));
+                if (localOnly != local || Math.abs(c.getLong(2)-play.ms)>15000L) continue;
+                String uri = c.getString(3);
+                if (!uri.isEmpty() && !play.uri.isEmpty() && !uri.equals(play.uri)) continue;
+                if (match != -1) return -1;
+                match = c.getLong(0);
+            }
+        }
+        return match;
+    }
+
     private static void save(SQLiteDatabase db, Play play, Result result) {
+        // A later export supersedes a confidently matched local observation.
+        if (!LOCAL_REASON.equals(play.reason)) {
+            long local = findOverlap(db, play, true);
+            if (local != -1) {
+                db.delete("plays", "id=?", new String[]{Long.toString(local)});
+            }
+        }
         String nameKey = normalize(play.title);
         String artistKey = normalize(play.artist);
         long minute = Math.floorDiv(play.ts, 60000L) * 60000L;
