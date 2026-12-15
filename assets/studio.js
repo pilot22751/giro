@@ -7,9 +7,9 @@ const WEEKDAYS = ["Seg","Ter","Qua","Qui","Sex","Sáb","Dom"];
 const PERCENT = new Intl.NumberFormat("pt-BR",{style:"percent",maximumFractionDigits:1});
 const entityTrail = [];
 let lifetimeMemo = null;
-let listeningUnit = "ms";
+let listeningUnit = "count";
 let activeAnalysis = "rhythm";
-let tableSorting = {kind:"artists", order:"ms"};
+let tableSorting = {kind:"artists", order:"count"};
 let hourSelection = null;
 
 const entityView = () => entityTrail[entityTrail.length-1];
@@ -39,7 +39,7 @@ function profileFor(name) {
 }
 
 function entityAction(item, kind) {
-  const view={item,kind,range:"all",limit:12,unit:"ms",hour:null,related:null};
+  const view={item,kind,range:"all",limit:12,unit:"count",hour:null,related:null};
   entityTrail.push(view);
   window.scrollTo(0,0);
   render();
@@ -222,7 +222,7 @@ function analysisScreen() {
       ${radialClock(stats,listeningUnit,hourSelection,"analysis")}`) +
       studioPanel("Mapa da semana","Tempo ouvido distribuído por hora local e dia da semana.",heatmap(stats)) +
       studioPanel("Escutas por dia da semana",listeningUnit==="ms"?"Tempo ouvido":"Reproduções",weekdayChart(stats,listeningUnit)) +
-      (stats.months.length>1 ? studioPanel("Evolução mensal","Tempo ouvido em cada mês com atividade.",seriesChart(stats.months.slice(-18), listeningUnit)) : "") +
+      (stats.months.length>1 ? studioPanel("Evolução mensal","Escutas em cada mês com atividade.",seriesChart(stats.months.slice(-18), listeningUnit)) : "") +
       insightCards(stats,model) + styleGroups(stats) +
       '<p class="studio-method">Os horários de duração são estimados a partir do fim e do tempo ouvido de cada reprodução.</p>';
   }
@@ -329,7 +329,7 @@ function entityScreen() {
     studioPanel("Reproduções individuais","Do registro mais recente ao mais antigo.",
       `<div class="table-wrap"><table class="studio-table"><thead><tr><th>Data</th><th>Faixa</th><th>Tempo ouvido</th><th>Finalização</th></tr></thead><tbody>
       ${selected.slice(0,view.limit).map(row=>`<tr><td>${shortDate.format(row[0])} · ${clock.format(row[0])}</td>
-        <td>${kind!=="tracks"?trackButton(row,true):esc(row[2])}</td><td>${duration(row[1],true)}</td><td>${esc(endReason(row))}</td></tr>`).join("")}
+        <td>${kind!=="tracks"?trackButton(row,true):esc(row[2])}</td><td>${row[9]==="listenbrainz_unknown_duration" && row[1]===0 ? "Não informado" : duration(row[1],true)}</td><td>${esc(endReason(row))}</td></tr>`).join("")}
       </tbody></table></div>${selected.length>view.limit ? button("Mostrar mais","right","studio:entityMore","secondary small") : ""}`);
 }
 
