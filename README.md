@@ -26,6 +26,17 @@ No **Chat**, experimente “qual porcentagem dos meus streams foi de Beyoncé?�
 
 Para usar um modelo online no Android, abra **Chat → NVIDIA**, cole uma chave de API e marque **Usar NVIDIA nas respostas do Chat**. O modelo recomendado é `nvidia/nemotron-3.5-lightning-30b-a3b`. Atualizações do modelo padrão mantêm a chave já salva. **Testar conexão** faz uma consulta curta sem usar os dados do seu histórico. Em uma conversa online, o app envia a pergunta, um trecho da conversa e o resultado resumido usado na resposta. A chave fica criptografada no aparelho. [Obter chave de API no NVIDIA Build](https://build.nvidia.com/nvidia/nemotron-3.5-lightning-30b-a3b)
 
+## Sincronização automática sem notificações (3.0.4)
+
+1. Crie uma conta no ListenBrainz (MusicBrainz), abra https://listenbrainz.org/settings/music-services/ e conecte o Spotify.
+2. No Giro, entre em Biblioteca → Sincronização automática, informe o nome de usuário ListenBrainz e toque em Vincular histórico.
+3. O Giro consulta os últimos 7 dias inicialmente; depois consulta novas escutas, com sobreposição de 48 horas, ao abrir o aplicativo e a cada cinco minutos enquanto estiver visível. O ListenBrainz pode receber escutas mesmo com o Giro fechado.
+4. O histórico do ListenBrainz é público. A integração lê somente o usuário selecionado e não pede token ou senha nem transmite os arquivos locais.
+5. A contagem de reproduções inclui registros sincronizados. Os minutos reais de reprodução não são disponibilizados pelo importador Spotify do ListenBrainz; por isso entram como zero até serem substituídos por um registro compatível da exportação. Os gráficos e jogos de minutos representam apenas o tempo conhecido, não o total. A conciliação por faixa e horário é aproximada e pode deixar duplicatas em casos ambíguos.
+6. Desconectar interrompe novas consultas; registros salvos permanecem. Se apagar o histórico sem desconectar, a sincronização poderá importar novamente escutas recentes. Use o mesmo usuário para evitar misturar históricos.
+
+A versão não solicita acesso às notificações, acessibilidade, SMS ou chamadas. A compilação de prévia usa uma chave diferente da versão original; para atualizar uma instalação existente sem apagar dados, compile com a chave original privada. Não desative o Play Protect.
+
 ## Como os números são calculados
 
 - A participação é a razão entre as reproduções ou o tempo ouvido do item e o total no recorte da pergunta.
