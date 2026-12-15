@@ -173,6 +173,17 @@ public final class MainActivity extends Activity {
                         return true;
                     }); break;
                     case "clear": execute(disk, id, () -> { history.clear(); return true; }); break;
+                    case "localListeningStatus": execute(disk, id, () -> LocalListening.status(MainActivity.this)); break;
+                    case "localListeningEnable": runOnUiThread(() -> {
+                        try {
+                            boolean enabled = data.optBoolean("enabled", false);
+                            LocalListening.setEnabled(MainActivity.this, enabled);
+                            if (enabled && !LocalListening.accessGranted(MainActivity.this)) {
+                                startActivity(new Intent(android.provider.Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS));
+                            }
+                            deliver(id, true, LocalListening.status(MainActivity.this));
+                        } catch (Exception error) { deliver(id, false, message(error)); }
+                    }); break;
                     case "spotifyStatus": execute(network, id, () -> spotify.status()); break;
                     case "recent": execute(network, id, () -> spotify.recent()); break;
                     case "nvidiaStatus": execute(chatNetwork, id, () -> nvidia.status()); break;
