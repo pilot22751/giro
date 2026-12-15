@@ -65,6 +65,26 @@ let libraryStatus = "";
 let recentRows = null;
 let loadingRecent = false;
 let spotifyConnected = false;
+let localListening = {enabled:false,permission:false};
+let localRefreshBusy = false;
+async function updateLocalListening() {
+  if (!native || localRefreshBusy || document.hidden) return;
+  localRefreshBusy = true;
+  try {
+    const previous = localListening;
+    localListening = await call("localListeningStatus");
+    const latest = await call("info");
+    if (latest.total !== info.total || latest.max !== info.max || latest.min !== info.min) {
+      info = latest;
+      revision++;
+      await refresh();
+    } else if (state.tab === "library" &&
+       (previous.enabled !== localListening.enabled || previous.permission !== localListening.permission)) {
+      render();
+    }
+  } catch(error) { console.warn("Giro: escutas locais indisponíveis"); }
+  finally { localRefreshBusy = false; }
+}
 let spotifyPending = false;
 let spotifyClient = "";
 let importBusy = false;
@@ -482,11 +502,17 @@ function library() {
       <p>O histórico importado fica no dispositivo. Os gêneros podem ser preenchidos em <strong>Explorar → Artistas</strong>.</p></details>
     </section>
     <section class="panel library-card"><span class="tile-icon green">${icon("spotify")}</span><h2>Spotify</h2>
-      <p>Autorize a consulta direta às suas reproduções recentes. As estatísticas e os recaps são calculados com os arquivos que você importa.</p>
+      <p>Consulte as reproduções recentes pela Web API. Essa lista não alimenta os gráficos. Para registrar novas escutas automaticamente no próprio Android, use a opção abaixo.</p>
       ${recent}
     </section>
+    ${native ? `<section class="panel library-card"><span class="tile-icon green">${icon("music")}</span><h2>Registro automático no Android</h2>
+      <p>Com sua autorização, o Giro observa a sessão de mídia local do Spotify e registra escutas de pelo menos 30 segundos. O tempo ouvido é medido no dispositivo, não estimado pela duração da faixa. Nenhum áudio ou texto de notificação é capturado.</p>
+      <p role="status">${localListening.enabled ? (localListening.permission ? "Ativado — novas escutas são registradas ao terminar ou trocar de faixa." : "Aguardando autorização de acesso às notificações do Android.") : "Desativado."}</p>
+      <div class="actions">${button(localListening.enabled && localListening.permission ? "Desativar registro" : "Ativar registro",null,"localListening","green",localListening.enabled && localListening.permission ? "off" : "on")}
+      ${localListening.enabled && !localListening.permission ? button("Cancelar",null,"localListening","secondary small","off") : ""}</div>
+      <p>Não recupera escutas anteriores nem garante captura quando o Android suspende o serviço ou quando a reprodução ocorre em outro dispositivo. Continue usando a exportação para completar o histórico.</p></section>` : ""}
   </div>${nowPlaying}
-  <section class="section panel"><div class="panel-head"><div><h2>Dados locais</h2><p>${info.total ? plural(info.total,"reprodução importada","reproduções importadas") : isDemo() ? "A biblioteca está exibindo dados fictícios." : "Nenhuma reprodução importada."}</p></div></div>
+  <section class="section panel"><div class="panel-head"><div><h2>Dados locais</h2><p>${info.total ? plural(info.total,"reprodução registrada","reproduções registradas") : isDemo() ? "A biblioteca está exibindo dados fictícios." : "Nenhuma reprodução registrada."}</p></div></div>
     <div class="actions">
       ${info.total ? button("Apagar histórico",null,"clearDialog","danger small") : button(isDemo()?"Ocultar exemplo":"Ativar exemplo",null,"demo","secondary small")}
     </div></section>
@@ -547,7 +573,7 @@ function chooseTab(tab) {
   state.limit=30;
   state.query="";
   refresh(false);
-  if (tab==="library" && native) updateSpotify(recentRows===null);
+  if (tab==="library" && native) { updateSpotify(recentRows===null); updateLocalListening(); }
 
 }
 function changeDate(date) {
@@ -789,6 +815,10 @@ async function action(name, v) {
       break;
     case "copy": await call("copyRedirect");toast("Endereço copiado.");break;
     case "recent": await fetchRecent();break;
+    case "localListening":
+      localListening = await call("localListeningEnable",{enabled:v==="on"});
+      render();
+      break;
     case "cancelSpotify":
       await call("cancelSpotify");spotifyPending=false;render();break;
     case "disconnect":
@@ -796,7 +826,7 @@ async function action(name, v) {
     case "demo":
       state.demo=!state.demo;localStorage.setItem("giro-demo",state.demo?"on":"off");revision++;await refresh();break;
     case "clearDialog":
-      modal("Apagar histórico local?",'<p class="dialog-copy">As reproduções importadas e os gêneros salvos serão apagados deste dispositivo.</p>',
+      modal("Apagar histórico local?",'<p class="dialog-copy">As reproduções importadas e registradas automaticamente, além dos gêneros salvos, serão apagadas deste dispositivo.</p>',
         button("Cancelar",null,"close","secondary small")+button("Apagar",null,"clear","danger small"));break;
     case "clear":
       if (native) await call("clear");
@@ -881,4 +911,10 @@ window.giroBack=()=>{
     }
   } catch(error) { toast(error.message); }
   await refresh();
+  if (native) {
+    updateLocalListening();
+    setInterval(updateLocalListening, 15000);
+    document.addEventListener("visibilitychange",()=>{ if (!document.hidden) updateLocalListening(); });
+    window.addEventListener("focus",updateLocalListening);
+  }
 })();
