@@ -129,11 +129,13 @@ function radialClock(stats, unit, selection, scope) {
 }
 
 function heatmap(stats) {
-  const max=Math.max(1,...stats.heat.map(row=>Math.max(...row)));
-  return `<div class="heat-wrap"><div class="heat-grid" role="group" aria-label="Minutos por dia e hora">
+  const grid=listeningUnit==="count" ? stats.heatCount : stats.heat;
+  const label=value=>listeningUnit==="count" ? plural(value,"reprodução","reproduções") : duration(value,true);
+  const max=Math.max(1,...grid.map(row=>Math.max(...row)));
+  return `<div class="heat-wrap"><div class="heat-grid" role="group" aria-label="${listeningUnit==="count"?"Reproduções":"Minutos"} por dia e hora">
     <span></span>${Array.from({length:24},(_,h)=>`<small>${h%3===0?hourLabel(h):""}</small>`).join("")}
-    ${stats.heat.map((line,d)=>`<span class="heat-day">${WEEKDAYS[d]}</span>${line.map((ms,h)=>`<span role="img" class="heat-cell" style="--heat:${ms ? 0.14+0.86*ms/max : 0}" aria-label="${WEEKDAYS[d]} às ${hourLabel(h)}, ${duration(ms,true)}" title="${WEEKDAYS[d]} às ${hourLabel(h)} · ${duration(ms,true)}"></span>`).join("")}`).join("")}</div>
-    <div class="heat-legend">Menos <i></i><i></i><i></i><i></i> Mais minutos</div></div>`;
+    ${grid.map((line,d)=>`<span class="heat-day">${WEEKDAYS[d]}</span>${line.map((ms,h)=>`<span role="img" class="heat-cell" style="--heat:${ms ? 0.14+0.86*ms/max : 0}" aria-label="${WEEKDAYS[d]} às ${hourLabel(h)}, ${label(ms)}" title="${WEEKDAYS[d]} às ${hourLabel(h)} · ${label(ms)}"></span>`).join("")}`).join("")}</div>
+    <div class="heat-legend">Menos <i></i><i></i><i></i><i></i> Mais ${listeningUnit==="count"?"reproduções":"minutos"}</div></div>`;
 }
 
 function styleGroups(summary) {
@@ -220,7 +222,7 @@ function analysisScreen() {
       studioPanel("Relógio de escuta","Explore as 24 horas do dia.",`<div class="chips clock-switch">
       ${chip("Minutos","studio:unit","ms",listeningUnit==="ms")}${chip("Reproduções","studio:unit","count",listeningUnit==="count")}</div>
       ${radialClock(stats,listeningUnit,hourSelection,"analysis")}`) +
-      studioPanel("Mapa da semana","Tempo ouvido distribuído por hora local e dia da semana.",heatmap(stats)) +
+      studioPanel("Mapa da semana","Escutas por hora local e dia da semana.",heatmap(stats)) +
       studioPanel("Escutas por dia da semana",listeningUnit==="ms"?"Tempo ouvido":"Reproduções",weekdayChart(stats,listeningUnit)) +
       (stats.months.length>1 ? studioPanel("Evolução mensal","Escutas em cada mês com atividade.",seriesChart(stats.months.slice(-18), listeningUnit)) : "") +
       insightCards(stats,model) + styleGroups(stats) +
