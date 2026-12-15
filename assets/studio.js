@@ -7,11 +7,8 @@ const WEEKDAYS = ["Seg","Ter","Qua","Qui","Sex","Sáb","Dom"];
 const PERCENT = new Intl.NumberFormat("pt-BR",{style:"percent",maximumFractionDigits:1});
 const entityTrail = [];
 let lifetimeMemo = null;
-let portraitObserver = null;
-let portraitLoading = false;
 let listeningUnit = "ms";
 let activeAnalysis = "rhythm";
-let quizSession = null;
 let tableSorting = {kind:"artists", order:"ms"};
 let hourSelection = null;
 
@@ -41,50 +38,6 @@ function profileFor(name) {
   return {...includedPortraits.get(id), ...artistCatalog.get(id)};
 }
 
-function portrait(url, alt="", extraClass="") {
-  if (!/^(?:__)?portraits\/[a-zA-Z0-9-]+\.jpg$/.test(url || "")) return "";
-  return `<img class="${extraClass}" src="${esc(url)}" alt="${esc(alt)}" decoding="async">`;
-}
-
-function hydratePortraits() {
-  if (portraitObserver) portraitObserver.disconnect();
-  const cards=[...main.querySelectorAll("[data-portrait]")];
-  for (const node of cards) {
-    const name=node.dataset.portrait;
-    const match=profileFor(name);
-    if (match.photo) node.innerHTML=portrait(match.photo);
-  }
-  if (!native || typeof IntersectionObserver==="undefined" || isDemo()) return;
-  portraitObserver=new IntersectionObserver((entries) => {
-    for (const entry of entries) entry.target.dataset.seen=entry.isIntersecting?"on":"off";
-    loadNextPortrait();
-  },{rootMargin:"100px"});
-  for (const node of cards) if (!node.querySelector("img")) portraitObserver.observe(node);
-}
-
-async function loadNextPortrait() {
-  if (portraitLoading || !native) return;
-  const node=[...main.querySelectorAll('[data-portrait][data-seen="on"]')]
-    .find(item=>!artistCatalog.has(GiroAnalytics.norm(item.dataset.portrait)) && !profileFor(item.dataset.portrait).photo);
-  if (!node) return;
-  portraitLoading=true;
-  const name=node.dataset.portrait;
-  const id=GiroAnalytics.norm(name);
-  const request=call("artistCatalog",{artist:name});
-  artistCatalog.set(id,{pending:request});
-  try {
-    artistCatalog.set(id,await request);
-    for (const card of main.querySelectorAll("[data-portrait]")) {
-      if (GiroAnalytics.norm(card.dataset.portrait)===id && profileFor(name).photo) card.innerHTML=portrait(profileFor(name).photo);
-    }
-  } catch (_error) {
-    artistCatalog.set(id,{failed:true});
-  } finally {
-    portraitLoading=false;
-    loadNextPortrait();
-  }
-}
-
 function entityAction(item, kind) {
   const view={item,kind,range:"all",limit:12,unit:"ms",hour:null,related:null};
   entityTrail.push(view);
@@ -106,27 +59,25 @@ function openEntityFromRow(row) {
 }
 
 async function resolveEntityMetadata(view, retry=false) {
-  if (!native || !view) return;
+  if (!native || !view || !artworkEnabled()) return;
   const {kind,item}=view;
+  const art=artRequest(kind,item.name,item.entry);
+  const changed=requestArt(art,retry);
   const artist=kind==="artists"?item.name:item.sub;
-  if (isDemo()) return;
   const id=GiroAnalytics.norm(artist);
-  const known=artistCatalog.get(id);
-  if (!known || known.pending || retry) {
-    const request=known && known.pending ? known.pending : call("artistCatalog",{artist});
+  const metadata=artistCatalog.get(id);
+  const redraw=()=>{if (entityView()===view && !dialog.open) render();};
+  if (kind==="artists" && (!metadata || retry || metadata.pending)) {
+    const request=metadata?.pending || call("artistCatalog",{artist,title:item.entry[2],album:item.entry[4]});
     artistCatalog.set(id,{pending:request});
-    try { artistCatalog.set(id,await request); }
-    catch(error) { artistCatalog.set(id,{failed:true,error:error.message}); }
-    if (entityView()===view) render();
+    request.then(profile=>artistCatalog.set(id,profile)).catch(()=>artistCatalog.set(id,{failed:true})).finally(redraw);
   }
   if (kind==="tracks" && (!trackCatalog.has(item.id) || retry)) {
     trackCatalog.set(item.id,{pending:true});
-    if (entityView()===view) render();
-    try {
-      trackCatalog.set(item.id,await call("trackCatalog",{title:item.name,artist:item.sub,album:item.entry[4]}));
-    } catch(error) { trackCatalog.set(item.id,{failed:true,error:error.message}); }
-    if (entityView()===view) render();
+    call("trackCatalog",{title:item.name,artist,album:item.entry[4]})
+      .then(result=>trackCatalog.set(item.id,result)).catch(()=>trackCatalog.set(item.id,{failed:true})).finally(redraw);
   }
+  await changed;redraw();
 }
 
 function leaveEntity() {
@@ -135,16 +86,6 @@ function leaveEntity() {
   window.scrollTo(0,0);
   render();
   return true;
-}
-
-function sourceCredits(profile, catalogLink) {
-  const link=profile.source || catalogLink;
-  if (!link) return "";
-  const label=profile.source ? [profile.credit,profile.license].filter(Boolean).join(" · ") : "";
-  return `<div class="source-credit">${label ? `<span>Foto por ${esc(label)}</span>` : ""}
-    ${button(profile.source?"Wikimedia Commons":"MusicBrainz","link","catalogLink","quiet small",link)}
-    ${catalogLink && profile.source ? button("MusicBrainz","link","catalogLink","quiet small",catalogLink) : ""}
-    ${profile.licenseUrl ? button("Licença","link","catalogLink","quiet small",profile.licenseUrl) : ""}</div>`;
 }
 
 function metricTile(label, value, sub="", tone="") {
@@ -209,22 +150,32 @@ function rankedTable(items, kind, total, order=tableSorting.order, max=50) {
   return `<div class="table-wrap"><table class="studio-table"><thead><tr><th scope="col">#</th><th scope="col">Nome</th><th scope="col">Reproduções</th><th scope="col">Tempo</th><th scope="col">Participação</th></tr></thead><tbody>
     ${sorted.map((item,index)=>{
       const i=listActions.push({type:"group",item,kind})-1;
-      return `<tr><td>${index+1}</td><td><button type="button" class="table-link" data-act="row" data-v="${i}">${cover(item.name,kind)}<span>${esc(item.name)}${item.sub ? `<small>${esc(item.sub)}</small>`:""}</span></button></td>
+      return `<tr><td>${index+1}</td><td><button type="button" class="table-link" data-act="row" data-v="${i}">${cover(item.name,kind,item.entry)}<span>${esc(item.name)}${item.sub ? `<small>${esc(item.sub)}</small>`:""}</span></button></td>
         <td>${count.format(item.count)}</td><td>${duration(item.ms,true)}</td><td>${pct(item.count,total)}</td></tr>`;
     }).join("")}</tbody></table></div>`;
 }
 
 function statsCards(stats, data, compare) {
   const top=GiroAnalytics.most(stats.hours);
-  const old=compare && compare.ms;
+  const old=compare?.stats.ms;
   const difference=old ? (stats.ms-old)/old : null;
   const signed=difference===null ? "" : (difference>=0 ? "+" : "−")+PERCENT.format(Math.abs(difference));
   return `<div class="studio-kpis">
     ${metricTile("Tempo ouvido",duration(stats.ms,true), signed ? signed+" frente ao período anterior" : "No período selecionado","violet")}
     ${metricTile("Pico de escuta",top.ms ? hourLabel(top.i) : "—",top.ms ? duration(top.ms,true)+" nessa faixa horária":"Nenhum minuto registrado","rose")}
     ${metricTile("Regularidade",plural(stats.days,"dia","dias"),stats.streak ? "Maior sequência: "+plural(stats.streak,"dia","dias"):"Sem sequência","lime")}
-    ${metricTile("Repertório",count.format(data.tracks.length),plural(data.artists.length,"artista","artistas"),"amber")}
+    ${metricTile("Faixas diferentes",count.format(data.tracks.length),comparisonLabel(data.tracks.length,compare?.model.tracks.length),"amber")}
+    ${metricTile("Reproduções",count.format(stats.count),comparisonLabel(stats.count,compare?.stats.count),"violet")}
+    ${metricTile("Artistas diferentes",count.format(data.artists.length),comparisonLabel(data.artists.length,compare?.model.artists.length),"lime")}
+    ${metricTile("Álbuns diferentes",count.format(data.albums.length),comparisonLabel(data.albums.length,compare?.model.albums.length),"rose")}
   </div>`;
+}
+
+function comparisonLabel(current,previous) {
+  if (previous===undefined) return "";
+  if (!previous) return current ? "Sem registros no recorte anterior" : "Sem mudança";
+  const change=(current-previous)/previous;
+  return `${change>=0?"+":"−"}${PERCENT.format(Math.abs(change))} no recorte anterior`;
 }
 
 function comparisonSpan() {
@@ -243,19 +194,18 @@ function prepareAnalysis() {
   const memo={id:cacheId, data:null, view:spanLabel()};
   compareMemo=memo;
   dataFor(+span[0],+span[1]).then(data=>{
-    memo.data=data;
+    memo.data={stats:GiroAnalytics.summarize(data),model:makeModel(data)};
     if (state.tab==="analysis" && !entityView() && activeAnalysis==="rhythm" && memo===compareMemo) render();
   }).catch(()=>{});
 }
 
 function analysisScreen() {
-  const stamp=revision+"/"+spanLabel()+"/"+state.period+"/"+isDemo();
   const [start,end]=spanFor(state.period,state.at);
   const stats=GiroAnalytics.summarize(rows,[+start,+end]);
   let body;
   if (!rows.length) body=studioPanel("Sem atividade",spanLabel(),
     empty("Histórico vazio neste recorte","Escolha outro período ou importe seu arquivo.","calendar",button("Biblioteca","library","tab","secondary small","library")));
-  else if (activeAnalysis==="quiz") body=quizScreen(stamp,stats);
+  else if (activeAnalysis==="trends") body=trendSection(rows,[start,end]);
   else if (activeAnalysis==="tables") {
     const kind=tableSorting.kind;
     body=studioPanel("Ranking detalhado","Participação no total de reproduções do período.",
@@ -265,26 +215,26 @@ function analysisScreen() {
   } else {
     const compare=comparisonSpan();
     const id=compare ? +compare[0]+"/"+(+compare[1])+"/"+revision+"/"+isDemo() : "";
-    const prev=compareMemo && compareMemo.id===id && compareMemo.data ? GiroAnalytics.summarize(compareMemo.data) : null;
+    const prev=compareMemo?.id===id ? compareMemo.data : null;
     body=statsCards(stats,model,prev)+
       studioPanel("Relógio de escuta","Explore as 24 horas do dia.",`<div class="chips clock-switch">
       ${chip("Minutos","studio:unit","ms",listeningUnit==="ms")}${chip("Reproduções","studio:unit","count",listeningUnit==="count")}</div>
       ${radialClock(stats,listeningUnit,hourSelection,"analysis")}`) +
       studioPanel("Mapa da semana","Tempo ouvido distribuído por hora local e dia da semana.",heatmap(stats)) +
-      studioPanel("Minutos por dia da semana","Uma visão da regularidade das suas escutas.",weekdayChart(stats)) +
-      (stats.months.length>1 ? studioPanel("Evolução mensal","Tempo ouvido em cada mês com atividade.",seriesChart(stats.months.slice(-18))) : "") +
+      studioPanel("Escutas por dia da semana",listeningUnit==="ms"?"Tempo ouvido":"Reproduções",weekdayChart(stats,listeningUnit)) +
+      (stats.months.length>1 ? studioPanel("Evolução mensal","Tempo ouvido em cada mês com atividade.",seriesChart(stats.months.slice(-18), listeningUnit)) : "") +
       insightCards(stats,model) + styleGroups(stats) +
       '<p class="studio-method">Os horários de duração são estimados a partir do fim e do tempo ouvido de cada reprodução.</p>';
   }
   return welcome("Análise","Descubra onde, quando e quanto você ouviu.")+periodBar()+
     `<div class="studio-subnav chips" aria-label="Seções de análise">${chip("Ritmo","studio:analysis","rhythm",activeAnalysis==="rhythm")}
     ${chip("Rankings","studio:analysis","tables",activeAnalysis==="tables")}
-    ${chip("Quiz musical","studio:analysis","quiz",activeAnalysis==="quiz")}</div>${body}`;
+    ${chip("Evolução","studio:analysis","trends",activeAnalysis==="trends")}</div>${body}`;
 }
 
-function weekdayChart(stats) {
-  const max=Math.max(1,...stats.week.map(d=>d.ms));
-  return `<div class="weekday-chart">${stats.week.map(d=>`<div><span>${WEEKDAYS[d.i]}</span><i><i style="width:${Math.round(d.ms/max*100)}%"></i></i><strong>${duration(d.ms,true)}</strong></div>`).join("")}</div>`;
+function weekdayChart(stats,unit) {
+  const max=Math.max(1,...stats.week.map(d=>d[unit]));
+  return `<div class="weekday-chart">${stats.week.map(d=>`<div><span>${WEEKDAYS[d.i]}</span><i><i style="width:${Math.round(d[unit]/max*100)}%"></i></i><strong>${unit==="ms"?duration(d.ms,true):count.format(d.count)}</strong></div>`).join("")}</div>`;
 }
 
 function insightCards(stats,data) {
@@ -301,47 +251,27 @@ function insightCards(stats,data) {
     </div>`);
 }
 
-function quizScreen(stamp, stats) {
-  if (!quizSession || quizSession.stamp!==stamp) quizSession={stamp,questions:GiroAnalytics.quiz(model,stats),index:0,answered:[],selected:null};
-  const quiz=quizSession;
-  const question=quiz.questions[quiz.index];
-  if (!quiz.questions.length) return studioPanel("Quiz musical","Perguntas sobre suas próprias escutas.",
-    empty("Precisamos de mais variedade","Aumente o período ou importe mais faixas para montar perguntas com opções diferentes.","spark"));
-  const score=quiz.answered.filter(Boolean).length;
-  if (!question) return studioPanel("Quiz concluído",spanLabel(),
-    `<div class="quiz-complete"><strong>${score}/${quiz.questions.length}</strong><h3>Acertos</h3>
-    ${button("Jogar novamente","repeat","studio:quizReset","secondary")}</div>`);
-  return `<section class="quiz-card"><div class="quiz-top"><span>PERGUNTA ${quiz.index+1} DE ${quiz.questions.length}</span><span>${score} acertos</span></div>
-    <div class="quiz-progress"><i style="width:${(quiz.index+1)/quiz.questions.length*100}%"></i></div>
-    <h2>${esc(question.prompt)}</h2><div class="quiz-options">${question.options.map((choice,i)=>{
-      const answered=quiz.selected!==null;
-      const css=answered && choice===question.answer ? "correct" : answered && quiz.selected===i ? "wrong" : "";
-      return `<button type="button" class="quiz-choice ${css}" data-act="studio:quizPick" data-v="${i}" ${answered?"disabled":""}>
-        <span>${"ABCD"[i]}</span>${esc(choice)}</button>`;
-    }).join("")}</div>
-    ${quiz.selected!==null ? `<p class="quiz-note" aria-live="polite">${quiz.answered[quiz.index]?"Você acertou.":"Resposta: "+esc(question.answer)+"."} ${esc(question.note)}</p>
-      ${button(quiz.index+1===quiz.questions.length?"Ver resultado":"Próxima pergunta","arrow","studio:quizNext")}` : ""}
-    </section>`;
-}
-
 function entityScreen() {
   const view=entityView();
   const {item,kind}=view;
   const artist=kind==="artists"?item.name:item.sub;
   const profile=profileFor(artist);
   const recording=kind==="tracks"?trackCatalog.get(item.id)||{}:{};
-  const image=portrait(profile.photo,artist,"entity-photo");
-  const links=sourceCredits(profile,kind==="artists"?profile.catalog:recording.catalog || profile.catalog);
+  const descriptor=artInfo(artRequest(kind,item.name,item.entry));
+  const image=cover(item.name,kind,item.entry,"entity-picture");
+  const catalogLink=kind==="artists"?profile.catalog:recording.catalog;
+  const links=artworkCredit(descriptor)+(catalogLink && catalogLink!==descriptor.source ?
+    `<div class="source-credit">${button("Dados no MusicBrainz","link","catalogLink","quiet small",catalogLink)}</div>` : "");
   const genre=kind==="artists" && !isDemo() ? button("Editar gêneros","layers","studio:genre","secondary small") : "";
   const spotify=kind==="tracks" && item.entry[5] ? button("Abrir no Spotify","spotify","open","green small",item.entry[5]) : "";
-  const artistLink=kind==="tracks" ? button(artist,"mic","studio:artist","secondary small") : "";
-  const label=kind==="artists"?"ARTISTA":"FAIXA";
+  const artistLink=kind!=="artists" ? button(artist,"mic","studio:artist","secondary small") : "";
+  const label={artists:"ARTISTA",tracks:"FAIXA",albums:"ÁLBUM"}[kind];
   const title=esc(item.name);
-  const trackInfo=kind==="tracks" ? [artist,item.entry[4]].filter(Boolean).join(" · ") : [profile.description,profile.area].filter(Boolean).join(" · ");
+  const trackInfo=kind==="tracks" ? [artist,item.entry[4]].filter(Boolean).join(" · ") : kind==="albums" ? artist : [profile.description,profile.area].filter(Boolean).join(" · ");
   const header=`<button type="button" class="entity-back" data-act="studio:back">${icon("left")} Voltar</button>
-    <section class="entity-hero ${image?"has-photo":""}">${image}
+    <section class="entity-hero entity-has-art">${image}
       <div class="entity-intro"><span class="eyebrow">${label} ${isDemo()?"· DADOS DE EXEMPLO":""}</span><h1>${title}</h1>
-        ${trackInfo ? `<p>${esc(trackInfo)}</p>` : ""}<div class="actions">${artistLink}${genre}${spotify}</div>
+        ${trackInfo ? `<p>${esc(trackInfo)}</p>` : ""}<div class="actions">${artistLink}${genre}${spotify}${collectionButtons(item,kind)}</div>
       </div></section>${links}`;
   if (view.error) return header+empty("Falha ao carregar histórico",view.error,"music");
   if (!view.data) return header+loading();
@@ -359,7 +289,7 @@ function entityScreen() {
   const genres=[...new Set([...(data.genres.map(g=>g.name)),...(profile.genres || [])])];
   const toolbar=`<div class="entity-toolbar"><div class="chips">${chip("Histórico todo","studio:entityRange","all",view.range==="all")}
     ${state.period!=="all" ? chip(capital(spanLabel()),"studio:entityRange","period",view.range==="period") : ""}</div>
-    ${native && !isDemo() && ((kind==="artists" && profile.failed) || (kind==="tracks" && recording.failed)) ? button("Atualizar catálogo","refresh","studio:catalog","secondary small") : ""}</div>`;
+     ${native && artworkEnabled() && !descriptor.photo && !descriptor.pending ? button("Buscar imagem","refresh","studio:catalog","secondary small") : ""}</div>`;
   if (!selected.length) return header+toolbar+studioPanel("Sem escutas nesse recorte","Use o histórico todo para explorar.",empty("Sem reproduções","Escolha o histórico todo."));
   const details=`<div class="studio-kpis">
     ${metricTile("Reproduções",count.format(stats.count),index>=0?"#"+(index+1)+" no seu ranking":"","violet")}
@@ -376,7 +306,7 @@ function entityScreen() {
     ${kind==="tracks" ? insight("time","","Duração média da sua escuta",duration(stats.ms/stats.count,true)) : ""}
     ${gap!==null && originalFirst!==null ? insight("spark","amber",gap===0?"Você ouviu no lançamento":plural(gap,"dia depois do lançamento","dias depois do lançamento"),"Com base na sua primeira escuta salva e na data do MusicBrainz.") : ""}
     </div>`;
-  const topTracks=kind==="artists" ? studioPanel("Faixas mais ouvidas","Toque para abrir a página da faixa.",rankedTable(data.tracks,"tracks",data.total,"count",12)) : "";
+  const topTracks=kind!=="tracks" ? studioPanel(kind==="albums"?"Faixas do álbum":"Faixas mais ouvidas","Toque para abrir a página da faixa.",rankedTable(data.tracks,"tracks",data.total,"count",12)) : "";
   const otherTracks=kind==="tracks" ? (view.otherTracks || (view.otherTracks=makeModel(
     view.data.rows.filter(row=>key(row[3])===key(artist)).filter(row=>GiroAnalytics.trackKey(row)!==item.id)).tracks)) : [];
   const moreMusic=otherTracks.length ? studioPanel("Mais do mesmo artista","Outras faixas desse artista no seu histórico.",
@@ -386,7 +316,7 @@ function entityScreen() {
   const related=kind==="artists" && view.related.length ? studioPanel("Outros artistas na mesma escuta","Quem apareceu nos mesmos dias no seu histórico.",
     `<div class="similar-grid">${view.related.map(related=>{
       const id=listActions.push({type:"group",kind:"artists",item:{id:key(related.name),name:related.name,entry:related.row}})-1;
-      return `<button type="button" class="similar-card" data-act="row" data-v="${id}">${cover(related.name,"artists")}<strong>${esc(related.name)}</strong><small>${plural(related.together,"dia em comum","dias em comum")}</small></button>`;
+      return `<button type="button" class="similar-card" data-act="row" data-v="${id}">${cover(related.name,"artists",related.row)}<strong>${esc(related.name)}</strong><small>${plural(related.together,"dia em comum","dias em comum")}</small></button>`;
     }).join("")}</div>`) : "";
   return header+toolbar+details+studioPanel("Sua história",view.range==="all"?"Em todo o histórico importado":spanLabel(),facts+
     (genres.length ? `<div class="studio-genres">${genres.slice(0,12).map(g=>`<span>${esc(g)}</span>`).join("")}</div>`:""))+
@@ -399,7 +329,7 @@ function entityScreen() {
     studioPanel("Reproduções individuais","Do registro mais recente ao mais antigo.",
       `<div class="table-wrap"><table class="studio-table"><thead><tr><th>Data</th><th>Faixa</th><th>Tempo ouvido</th><th>Finalização</th></tr></thead><tbody>
       ${selected.slice(0,view.limit).map(row=>`<tr><td>${shortDate.format(row[0])} · ${clock.format(row[0])}</td>
-        <td>${kind==="artists"?trackButton(row,true):esc(row[2])}</td><td>${duration(row[1],true)}</td><td>${esc(endReason(row))}</td></tr>`).join("")}
+        <td>${kind!=="tracks"?trackButton(row,true):esc(row[2])}</td><td>${duration(row[1],true)}</td><td>${esc(endReason(row))}</td></tr>`).join("")}
       </tbody></table></div>${selected.length>view.limit ? button("Mostrar mais","right","studio:entityMore","secondary small") : ""}`);
 }
 
@@ -434,15 +364,6 @@ async function studioAction(action,value) {
       const target=$(selector);
       if (target) target.focus({preventScroll:true});
       return;
-    }
-    case "quizReset": quizSession=null;render();return;
-    case "quizNext": quizSession.index++;quizSession.selected=null;render();return;
-    case "quizPick": {
-      if (quizSession.selected!==null) return;
-      const i=Number(value), question=quizSession.questions[quizSession.index];
-      quizSession.selected=i;
-      quizSession.answered.push(question.options[i]===question.answer);
-      render();return;
     }
   }
 }

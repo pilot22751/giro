@@ -21,8 +21,10 @@ const capital = (s) => s ? s.charAt(0).toLocaleUpperCase("pt-BR") + s.slice(1) :
 const plural = (n, single, many) => `${count.format(n)} ${n === 1 ? single : many}`;
 const periods = {day:"Dia", week:"Semana", month:"Mês", year:"Ano", all:"Tudo"};
 const nouns = {artists:"Artistas", tracks:"Faixas", albums:"Álbuns", genres:"Gêneros", history:"Histórico"};
-const navItems = [["home","Início","home"], ["explore","Explorar","compass"], ["recap","Recaps","spark"], ["analysis","Análise","bars"], ["chat","Chat","chat"], ["library","Biblioteca","library"]];
+const navItems = [["home","Início","home"], ["explore","Explorar","compass"], ["recap","Recaps","spark"], ["analysis","Análise","bars"], ["games","Jogos","game"], ["chat","Chat","chat"], ["library","Biblioteca","library"]];
 const paths = {
+  disc:'<rect x="4" y="4" width="16" height="16" rx="2"/><circle cx="12" cy="12" r="4"/><circle cx="12" cy="12" r=".5"/>',
+  grid:'<rect x="4" y="4" width="6" height="6" rx="1"/><rect x="14" y="4" width="6" height="6" rx="1"/><rect x="4" y="14" width="6" height="6" rx="1"/><rect x="14" y="14" width="6" height="6" rx="1"/>',
   logo: '<circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="4.4"/><circle cx="12" cy="12" r=".8"/><path d="m16 8 4.5-4.5"/>',
   home:'<path d="m3 10 9-7 9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/>',
   compass:'<circle cx="12" cy="12" r="9"/><path d="m15.7 8.3-2.1 5.3-5.3 2.1 2.1-5.3z"/>',
@@ -45,6 +47,8 @@ const paths = {
   layers:'<path d="m12 3 9 5-9 5-9-5zm-9 9 9 5 9-5m-18 5 9 5 9-5"/>',
   arrow:'<path d="M4 12h15m-6-6 6 6-6 6"/>',
   refresh:'<path d="M20 8a8.5 8.5 0 1 0 0 8m0-12v4h-4"/>',
+  game:'<path d="M7 7h10c2.5 0 4 3.5 4 7s-1.5 4-3 3l-3-2H9l-3 2c-1.5 1-3 .5-3-3s1.5-7 4-7Z"/><path d="M7 9.5v4m-2-2h4m6.5-1h.01m2 2h.01"/>',
+  heart:'<path d="M12 20 4.6 13C.8 9.4 5.8 4.1 9.3 7L12 9.2 14.7 7c3.5-2.9 8.5 2.4 4.7 6L12 20Z"/>',
   chat:'<path d="M20 11a7.5 7.5 0 0 1-7.5 7.5H6l-3 2.5V11a7.5 7.5 0 0 1 7.5-7.5h2A7.5 7.5 0 0 1 20 11Z"/><path d="M8 11h.1m3.9 0h.1m3.9 0h.1"/>',
   spotify:'<circle cx="12" cy="12" r="10"/><path d="M6.5 9.6c4.1-1.3 8.3-.8 11.6 1.2M7.6 13c3.4-.9 6.6-.5 9.5 1M8.8 16.1c2.4-.5 4.7-.2 7 1"/>'
 };
@@ -66,6 +70,7 @@ let spotifyClient = "";
 let importBusy = false;
 let archiveYear = now().getFullYear();
 let listActions = [];
+let modalActions = [];
 let generation = 0;
 let viewCache = null;
 let browserRows = [];
@@ -292,20 +297,15 @@ function welcome(title, text) {
   return `<div class="welcome"><div><h1>${title}</h1><p>${text}</p></div>${state.tab!=="library" && (isDemo() || info.total>0) ? `<span class="data-label ${isDemo() ? "demo" : ""}">${isDemo() ? "Dados de exemplo" : "Meu histórico"}</span>` : ""}</div>`;
 }
 function periodBar() {
-  return `<div class="period-box"><div class="chips" aria-label="Período">${Object.entries(periods).filter(([id]) => id!=="all" || state.tab==="explore" || state.tab==="analysis").map(([id,label])=>chip(label,"period",id,state.period===id)).join("")}</div>
+  return `<div class="period-box"><div class="chips" aria-label="Período">${Object.entries(periods).filter(([id]) => id!=="all" || ["explore","analysis","games"].includes(state.tab)).map(([id,label])=>chip(label,"period",id,state.period===id)).join("")}</div>
     ${state.period==="all" ? "" : `<div class="period-nav">
       ${iconButton("Período anterior","left","shift","-1")}
       <button type="button" class="date-button" aria-label="Escolher data. ${esc(spanLabel())}" data-act="date">${icon("calendar")}${esc(spanLabel(true))}</button>
       ${iconButton("Próximo período","right","shift","1",+spanFor(state.period,state.at)[0]>=+spanFor(state.period,now())[0])}
     </div>`}</div>`;
 }
-function cover(label, type) {
-  let hash = 0;
-  for (const c of label) hash = (hash*33 + c.charCodeAt(0)) >>> 0;
-  const [bg,fg] = palette[hash % palette.length];
-  const initials = label.split(/\s+/).filter(Boolean).slice(0,2).map(w=>w[0]).join("").toUpperCase();
-  const face=type==="artists" ? portrait(profileFor(label).photo) : "";
-  return `<span class="cover ${type==="artists" ? "artist" : ""}" ${type==="artists" ? `data-portrait="${esc(label)}"` : ""} style="--cover-bg:${bg};--cover-fg:${fg}" aria-hidden="true">${face || (type==="genres" ? icon("layers") : esc(initials || "♪"))}</span>`;
+function cover(label, type, row, extra="") {
+  return artworkElement(label,type,row,extra);
 }
 function metric(glyph, value, label) {
   return `<div class="metric"><span class="metric-icon">${icon(glyph)}</span><div><strong>${esc(value)}</strong><small>${label}</small></div></div>`;
@@ -323,14 +323,14 @@ function trackButton(row, details=false) {
   const i = listActions.push({type:"track",row})-1;
   const [, ,title,artist,album,uri] = row;
   const subtitle = [artist,details ? album : ""].filter(Boolean).join(" · ");
-  return `<button type="button" class="history-row" data-act="row" data-v="${i}">${cover(title,"tracks")}<span class="rank-title"><strong>${esc(title)}</strong><small>${esc(subtitle)}</small></span><span class="rank-value">${clock.format(row[0])}${uri ? icon("right") : ""}</span></button>`;
+  return `<button type="button" class="history-row" data-act="row" data-v="${i}">${cover(title,"tracks",row)}<span class="rank-title"><strong>${esc(title)}</strong><small>${esc(subtitle)}</small></span><span class="rank-value">${clock.format(row[0])}${uri ? icon("right") : ""}</span></button>`;
 }
 function rankList(items, kind, dateMode=false) {
   if (!items.length) return "";
   return `<ol class="rank-list">${items.map((item,index) => {
     const i = listActions.push({type:"group",item,kind})-1;
     const sub = item.sub || (dateMode ? duration(item.ms,true) : `#${index+1}`);
-    return `<li><button type="button" class="rank-row" data-act="row" data-v="${i}">${cover(item.name,kind)}<span class="rank-title"><strong>${esc(item.name)}</strong><small>${esc(sub)}</small></span><span class="rank-value">${count.format(item.count)}<small>${item.count===1 ? "reprodução" : "reproduções"}</small></span></button></li>`;
+    return `<li><button type="button" class="rank-row" data-act="row" data-v="${i}">${cover(item.name,kind,item.entry)}<span class="rank-title"><strong>${esc(item.name)}</strong><small>${esc(sub)}</small></span><span class="rank-value">${count.format(item.count)}<small>${item.count===1 ? "reprodução" : "reproduções"}</small></span></button></li>`;
   }).join("")}</ol>`;
 }
 function chart() {
@@ -362,9 +362,16 @@ function home() {
   const sub = top ? `${top.name} lidera suas escutas neste período.` : "Importe suas reproduções ou escolha outro período para explorar.";
   return welcome("Seu diário musical","Suas escutas ao longo do tempo.") +
     `<section class="hero"><div class="hero-copy"><span class="eyebrow">${esc(spanLabel())}</span><h2 class="hero-title">${headline}</h2><p>${esc(sub)}</p>
-      ${model.total ? button("Ver meu recap","spark","tab","primary small","recap") : button("Importar histórico","upload","pick","primary small")}
+      ${model.total ? button("Ver meu recap","spark","memory:recap","primary small","recap") : button("Importar histórico","upload","pick","primary small")}
     </div></section>` +
     periodBar() + metrics(model) +
+    `<div class="home-shortcuts">
+      <button type="button" class="home-link" data-act="memory:open">${icon("calendar")} <span><strong>Cápsula do Tempo</strong><small>Memórias do seu histórico</small></span>${icon("right")}</button>
+      <button type="button" class="home-link" data-act="tab" data-v="games">${icon("game")} <span><strong>Desafios e jogos</strong><small>Ganhe XP com suas escutas</small></span>${icon("right")}</button>
+    </div>` +
+    (model.total ? studioPanel("Escutas recentes","Últimos registros do período escolhido.",
+      `<ol class="history-list">${rows.slice(0,3).map(row=>`<li>${trackButton(row,true)}</li>`).join("")}</ol>`) +
+      photoShelf("Em repetição",model.tracks.slice(0,6),"tracks",spanLabel()) : "") +
     (model.total ? `<div class="dashboard-grid">${chart()}<section class="panel"><div class="panel-head"><div><h2>Artistas em alta</h2><p>Por número de reproduções</p></div>
       <button type="button" class="text-button" data-act="explore" data-v="artists">Ver todos ${icon("arrow")}</button></div>
       ${rankList(model.artists.slice(0,3),"artists")}</section></div>${insights(model)}` :
@@ -418,19 +425,22 @@ function archive() {
 function recapCard(label, list, type, fallback) {
   const first=list[0];
   const name=first ? first.name : "";
-  return `<article class="recap-card"><span class="eyebrow">${label}</span>${cover(name,type)}<h3>${esc(name||fallback)}</h3>
+  return `<article class="recap-card"><span class="eyebrow">${label}</span>${cover(name,type,first?.entry)}<h3>${esc(name||fallback)}</h3>
     <p>${first ? plural(first.count,"reprodução","reproduções") : "Sem dados no período"}</p></article>`;
 }
 function recap() {
+  if (recapView==="memory") return memoryScreen();
   const label = state.period === "year" ? "Seu ano" : state.period === "month" ? "Seu mês" : state.period === "week" ? "Sua semana" : "Seu dia";
-  return welcome("Recaps","Redescubra a trilha sonora de cada época.") + periodBar() +
-    `<section class="hero recap-hero"><div class="hero-copy"><span class="eyebrow">${esc(spanLabel())}</span><h2 class="hero-title">${label}<br><span>em música</span></h2><p>${model.total ? esc(`${duration(model.ms,true)} em ${plural(model.total,"reprodução","reproduções")}.`) : "Sem reproduções registradas neste período."}</p></div></section>` +
+  return welcome("Recaps","Redescubra a trilha sonora de cada época.") + recapNav() + periodBar() +
+    `<section class="hero recap-hero"><div class="hero-copy"><span class="eyebrow">${esc(spanLabel())}</span><h2 class="hero-title">${label}<br><span>em música</span></h2><p>${model.total ? esc(`${duration(model.ms,true)} em ${plural(model.total,"reprodução","reproduções")}.`) : "Sem reproduções registradas neste período."}</p>
+      <div class="actions">${model.total ? button("Abrir recap visual","spark","memory:story","primary small") : ""}
+      ${button("Semana anterior","calendar","memory:previousWeek","secondary small")}</div></div></section>` +
     (model.total ? metrics(model) + `<div class="recap-grid">
       ${recapCard("Artista mais ouvido",model.artists,"artists","Sem artista")}
       ${recapCard("Faixa mais repetida",model.tracks,"tracks","Sem faixa")}
       ${recapCard("Álbum mais ouvido",model.albums,"albums","Sem álbum")}
       ${recapCard("Gênero em destaque",model.genres,"genres","Sem gênero")}
-    </div><section class="section">${chart()}</section>${insights(model)}` :
+    </div>${photoShelf("Em repetição",model.tracks.slice(0,8),"tracks",spanLabel())}<section class="section">${chart()}</section>${insights(model)}` :
       `<section class="panel">${empty("Abra outro período","Escolha uma data no calendário ou um mês no arquivo de recaps.","calendar")}</section>`) + archive();
 }
 
@@ -454,7 +464,7 @@ function library() {
     const list = recentRows.map(item => {
       const at = Date.parse(item.at);
       const i = listActions.push({type:"remote", item})-1;
-      return `<li><button type="button" class="history-row" data-act="row" data-v="${i}">${cover(item.title,"tracks")}
+      return `<li><button type="button" class="history-row" data-act="row" data-v="${i}">${cover(item.title,"tracks",[0,0,item.title,item.artist,item.album,item.uri])}
         <span class="rank-title"><strong>${esc(item.title)}</strong><small>${esc([item.artist,item.album].filter(Boolean).join(" · "))}</small></span>
         <span class="rank-value">${Number.isFinite(at) ? shortDate.format(at) + " · " + clock.format(at) : ""}${icon("link")}</span></button></li>`;
     }).join("");
@@ -462,7 +472,7 @@ function library() {
       <span class="spotify-label">${icon("spotify")} Spotify</span></div>
       ${list ? `<ol class="history-list">${list}</ol>` : empty("Sem reproduções recentes","Toque uma faixa no Spotify e atualize a consulta.")}</section>`;
   }
-  return welcome("Biblioteca","Importe seu histórico e gerencie suas conexões.") +
+  return welcome("Biblioteca","Importe seu histórico e gerencie suas conexões.") + collectionShelf() +
     `<div class="library-grid">
     <section class="panel library-card"><span class="tile-icon">${icon("upload")}</span><h2>Histórico do Spotify</h2>
       <p>Selecione um ZIP de exportação ou os JSON de histórico comum e estendido. O histórico estendido também traz os álbuns.</p>
@@ -479,17 +489,20 @@ function library() {
   <section class="section panel"><div class="panel-head"><div><h2>Dados locais</h2><p>${info.total ? plural(info.total,"reprodução importada","reproduções importadas") : isDemo() ? "A biblioteca está exibindo dados fictícios." : "Nenhuma reprodução importada."}</p></div></div>
     <div class="actions">
       ${info.total ? button("Apagar histórico",null,"clearDialog","danger small") : button(isDemo()?"Ocultar exemplo":"Ativar exemplo",null,"demo","secondary small")}
-    </div></section>`;
+    </div></section>
+    <section class="panel section"><div class="panel-head"><div><h2>Imagens do catálogo</h2><p>Busca retratos e capas usando só os nomes das músicas, artistas e álbuns exibidos.</p></div></div>
+    ${button(artworkEnabled()?"Pausar busca de imagens":"Buscar imagens online","refresh","artworkSwitch","secondary small")}</section>`;
 }
 
 function render() {
   nav();
   listActions = [];
-  const screens = {home,explore,recap,library,analysis:analysisScreen,chat:chatScreen};
+  const screens = {home,explore,recap,library,analysis:analysisScreen,games:gameScreen,chat:chatScreen};
   main.innerHTML = entityView() ? entityScreen() : state.tab==="library" || state.tab==="chat" || model ? screens[state.tab]() : loading();
   main.setAttribute("aria-busy",String(!model && state.tab!=="library" && state.tab!=="chat"));
-  hydratePortraits();
-  if (!entityView()) prepareAnalysis();
+  hydrateArtwork();
+  drawTimelines();
+  if (!entityView()) {prepareAnalysis();prepareMemories();prepareInsights();}
 }
 async function refresh(keepScroll=true) {
   const token=++generation;
@@ -524,18 +537,18 @@ async function refresh(keepScroll=true) {
 }
 function chooseTab(tab) {
   entityTrail.length=0;
+  if (state.tab==="games" && tab!=="games") {
+    gameView="lobby";
+    gamePreparing=null;
+  }
   if (tab==="recap") archiveYear=state.at.getFullYear();
   state.tab=tab;
-  if (!["explore","analysis","chat"].includes(tab) && state.period==="all") state.period="month";
+  if (!["explore","analysis","chat","games"].includes(tab) && state.period==="all") state.period="month";
   state.limit=30;
   state.query="";
   refresh(false);
   if (tab==="library" && native) updateSpotify(recentRows===null);
-  if (tab==="chat" && native) call("aiStatus").then(configured=>{
-    aiConfigured=configured;
-    aiEnabled=configured && localStorage.getItem("giro-remote-chat")==="on";
-    if (state.tab==="chat" && !entityView() && !$("#chat-compose input:focus")) render();
-  }).catch(()=>{});
+
 }
 function changeDate(date) {
   if (!Number.isFinite(+date)) return;
@@ -546,6 +559,7 @@ function changeDate(date) {
 }
 function modal(title, body, actions="") {
   dialog.innerHTML = `<div class="dialog-head"><h2 id="dialog-title">${esc(title)}</h2>${iconButton("Fechar","x","close")}</div>${body}${actions ? `<div class="dialog-actions">${actions}</div>` : ""}`;
+  modalActions=listActions.slice();
   dialog.setAttribute("aria-labelledby","dialog-title");
   if (!dialog.open) dialog.showModal();
 }
@@ -575,7 +589,8 @@ let dialogArtist=null;
 function showRow(action) {
   if (!action) return;
   if (action.type==="group") {
-    if (action.kind==="artists" || action.kind==="tracks") entityAction(action.item,action.kind);
+    if (dialog.open) dialog.close();
+    if (["artists","tracks","albums"].includes(action.kind)) entityAction(action.item,action.kind);
     else groupDetail(action.item,action.kind);
     return;
   }
@@ -711,6 +726,10 @@ async function browserImport(files) {
 async function action(name, v) {
   if (name.startsWith("studio:")) return studioAction(name.slice(7),v);
   if (name.startsWith("chat:")) return chatAction(name.slice(5),v);
+  if (name.startsWith("games:")) return gameAction(name.slice(6),v);
+  if (name.startsWith("memory:")) return memoryAction(name.slice(7),v);
+  if (name.startsWith("trend:")) return trendAction(name.slice(6),v);
+  if (name.startsWith("collection:")) return collectionAction(name.slice(11),v);
   switch(name) {
     case "tab": chooseTab(v);break;
     case "period": state.period=v;state.limit=30;await refresh();break;
@@ -742,7 +761,7 @@ async function action(name, v) {
     }
     case "explore": state.explore=v;chooseTab("explore");break;
     case "category": state.explore=v;state.query="";state.limit=30;render();break;
-    case "more": state.limit+=30;listActions=[];$("#explore-results").innerHTML=exploreResults();break;
+    case "more": state.limit+=30;listActions=[];$("#explore-results").innerHTML=exploreResults();hydrateArtwork();break;
     case "row": showRow(listActions[Number(v)]);break;
     case "close": dialog.close();break;
     case "genre": genreModal();break;
@@ -763,6 +782,10 @@ async function action(name, v) {
     case "catalogLink":
       if (native) await call("open",{target:v});
       else if (/^https:\/\/(commons\.wikimedia\.org|musicbrainz\.org|creativecommons\.org)\//.test(v)) window.open(v,"_blank","noopener,noreferrer");
+      break;
+    case "artworkSwitch":
+      localStorage.setItem("giro-artwork",artworkEnabled()?"off":"on");
+      render();
       break;
     case "copy": await call("copyRedirect");toast("Endereço copiado.");break;
     case "recent": await fetchRecent();break;
@@ -793,6 +816,10 @@ async function action(name, v) {
 document.addEventListener("click",event=>{
   const button=event.target.closest("[data-act]");
   if (!button || button.disabled) return;
+  if (button.dataset.act==="row" && button.closest("#dialog")) {
+    showRow(modalActions[Number(button.dataset.v)]);
+    return;
+  }
   action(button.dataset.act,button.dataset.v||"").catch(error=>toast(error.message));
 });
 document.addEventListener("input",event=>{
@@ -801,7 +828,7 @@ document.addEventListener("input",event=>{
   state.limit=30;
   listActions=[];
   $("#explore-results").innerHTML=exploreResults();
-  hydratePortraits();
+  hydrateArtwork();
 });
 document.addEventListener("submit",async event=>{
   if (event.target.id==="chat-compose") {
@@ -833,6 +860,8 @@ $("#browser-files").addEventListener("change",event=>{
 window.giroBack=()=>{
   if (dialog.open) { dialog.close();return true; }
   if (leaveEntity()) return true;
+  if (state.tab==="games" && gameView!=="lobby") {gameAction("lobby");return true;}
+  if (state.tab==="recap" && recapView==="memory") {selectMemoryTab("recap");return true;}
   if (state.tab!=="home") { chooseTab("home");return true; }
   return false;
 };

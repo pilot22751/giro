@@ -199,7 +199,7 @@ final class Spotify {
                 try (java.io.OutputStream output = connection.getOutputStream()) { output.write(payload); }
             }
             int status = connection.getResponseCode();
-            if (status < 200 || status >= 300) throw new HttpError(status, url.contains(".spotify.com/"), url.startsWith("https://api.openai.com/"));
+            if (status < 200 || status >= 300) throw new HttpError(status, url.contains(".spotify.com/"));
             if (status == 204) return new JSONObject();
             try (InputStream input = connection.getInputStream(); ByteArrayOutputStream output = new ByteArrayOutputStream()) {
                 byte[] buffer = new byte[8192];
@@ -241,16 +241,9 @@ final class Spotify {
     private static final class HttpError extends IOException {
         final int status;
 
-        HttpError(int status, boolean spotify, boolean openai) {
-            super(spotify ? spotifyMessage(status) : openai ? aiMessage(status) :
-                "Catálogo externo indisponível (HTTP " + status + ").");
+        HttpError(int status, boolean spotify) {
+            super(spotify ? spotifyMessage(status) : "Catálogo externo indisponível (HTTP " + status + ").");
             this.status = status;
-        }
-
-        private static String aiMessage(int status) {
-            if (status == 401 || status == 403) return "A OpenAI não autorizou a chave ou o modelo.";
-            if (status == 429) return "A OpenAI limitou o uso. Verifique a cota da chave ou tente mais tarde.";
-            return "O serviço de IA retornou HTTP " + status + ".";
         }
 
         private static String spotifyMessage(int status) {

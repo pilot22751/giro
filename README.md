@@ -2,25 +2,27 @@
 
 Diário musical para Android. Importe seu histórico do Spotify e revisite artistas, faixas, álbuns e gêneros por dia, semana, mês ou ano.
 
-[Baixar Giro.apk](https://github.com/pilot22751/giro/raw/refs/tags/v2.0.0/downloads/Giro.apk)
+[Baixar Giro 3.0 para Android](https://github.com/pilot22751/giro/raw/refs/tags/v3.0.0/downloads/Giro.apk)
 
 ## O que tem no Giro
 
-- **Artistas e faixas** com participação no histórico, primeiras e últimas escutas, sequência de dias, gráficos, rankings e reproduções individuais.
-- **Análise** com relógio de 24 horas, mapa semanal, evolução mensal, comparação com o período anterior, rankings e indicadores de pulos, modo aleatório e escuta offline quando disponíveis.
-- **Recaps e quizzes** gerados pelos registros selecionados, com acesso a períodos antigos pelo calendário.
-- **Chat musical** com perguntas em português sobre porcentagens, tempo ouvido, horários e comparações. O cálculo usa os arquivos importados no aparelho.
-- **Catálogo** com informações do MusicBrainz e retratos licenciados do Wikimedia Commons. O Giro mostra as iniciais quando o catálogo não tem um retrato verificável e permite salvar gêneros por artista.
+- **Cápsula do Tempo** com o mesmo dia em anos anteriores, marcos no seu ranking pessoal, faixas que saíram da sua rotação e artistas recém-descobertos. Guarde uma seleção musical e uma mensagem para reabrir em 7, 30 ou 90 dias.
+- **Recaps visuais** por dia, semana, mês e ano, com arquivo por calendário e compartilhamento de resumo.
+- **Oito jogos** baseados no histórico. Jogue Blind Ranking de artistas, faixas e álbuns, Quiz musical, Duelo de escutas, Reconheça a capa, Linha do tempo, Qual veio depois?, Memória musical e Palpite de minutos. Há desafios de três períodos, XP, níveis e conquistas guardados no aparelho.
+- **Chat musical local** com perguntas em português sobre participação, tempo ouvido, horários, álbuns, comparações entre datas e mudanças de posição nos rankings. O assistente interpreta as consultas com regras locais e calcula cada resposta a partir dos registros importados.
+- **Artistas, faixas e álbuns** com participação no histórico, primeiras e últimas escutas, rankings, favoritos e reproduções individuais. Na Biblioteca, veja os álbuns que você avaliou.
+- **Análise** com relógio de 24 horas, mapa semanal, evolução diária e acumulada, gráficos por gênero, participação por artista e médias por dia. Os indicadores de pulos, modo aleatório e escuta offline usam os registros que incluem esses campos.
+- **Imagens** com capas do Cover Art Archive, metadados do MusicBrainz e Wikidata e retratos licenciados do Wikimedia Commons. O Giro gera miniaturas quando o catálogo não tem uma imagem verificável.
 
 ## Começar
 
-1. Instale o APK em Android 8 ou superior.
+1. Instale o APK em Android 8 ou superior com o Android System WebView atualizado.
 2. Experimente com os dados de exemplo ou abra **Biblioteca → Selecionar arquivos**.
 3. Selecione o ZIP exportado do Spotify ou os JSON de histórico comum ou estendido. O estendido inclui álbuns e indicadores de reprodução.
 
 A aba **Biblioteca → Spotify** oferece consulta de escutas recentes com um Client ID da Web API. Cadastre `http://127.0.0.1:43827/callback` como URI de retorno e autorize a conta no navegador. Os dados da consulta ficam nessa aba. As estatísticas e os recaps usam os arquivos importados. [Política de desenvolvimento do Spotify](https://developer.spotify.com/policy)
 
-Em **Chat → Configurar IA**, uma chave da API OpenAI permite ativar a interpretação opcional de perguntas. Essa opção pode incorrer em cobrança na conta da chave. A pergunta é enviada à OpenAI para gerar um plano de consulta. O cálculo é feito no aplicativo. A chave é armazenada com o Android Keystore.
+No **Chat**, experimente “qual porcentagem dos meus streams foi de Beyoncé?” ou “como The Beatles subiu entre as semanas?”. Para comparar rankings de duas semanas específicas, informe duas datas com dia, mês e ano.
 
 ## Como os números são calculados
 
@@ -28,7 +30,13 @@ Em **Chat → Configurar IA**, uma chave da API OpenAI permite ativar a interpre
 - O relógio distribui os milissegundos por hora local, usando o fim e a duração registrada como estimativa de um intervalo contínuo.
 - A data da primeira escuta vem da exportação do usuário. Quando o MusicBrainz oferece uma data de lançamento completa e compatível, o Giro mostra a distância entre as duas datas.
 - O [formato de exportação do Spotify](https://support.spotify.com/us/article/understanding-my-data/) traz reproduções individuais. Posições globais entre os primeiros ouvintes não estão incluídas.
-- Fotos e metadados carregados do catálogo dependem de internet. Os dados de reprodução são mantidos no SQLite local.
+- A busca inicial de fotos e metadados depende dos catálogos online e pode ser pausada na Biblioteca. Os dados de reprodução ficam no SQLite local. O Chat e os jogos de histórico usam os registros armazenados. O jogo de capas usa imagens que já podem ser carregadas.
+
+## Referências
+
+- Nostalgia e seleção para reabrir mais tarde inspiradas por [Time Capsule](https://newsroom.spotify.com/2020-09-28/spotifys-refreshed-time-capsule-playlist-gives-listeners-a-dose-of-nostalgia/) e [Playlist in a Bottle](https://newsroom.spotify.com/2025-01-07/your-playlist-in-a-bottle-is-ready-its-time-to-unlock-the-2024-playlist-you-created/).
+- Resumos semanais para compartilhar e estatísticas por período inspirados por [Tunesimo](https://apps.apple.com/pt/app/tunesimo/id1638906106) e [stats.fm](https://stats.fm/).
+- Redescoberta de faixas e artistas e coleção pessoal inspiradas por [ListenBrainz](https://listenbrainz.org/explore/) e pelas [coleções do MusicBrainz](https://musicbrainz.org/doc/Collections).
 
 ## Compilar
 

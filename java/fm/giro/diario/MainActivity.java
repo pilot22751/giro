@@ -42,21 +42,19 @@ public final class MainActivity extends Activity {
     private static final int FILE_PICKER = 71;
     private final ExecutorService disk = Executors.newSingleThreadExecutor();
     private final ExecutorService catalogExecutor = Executors.newSingleThreadExecutor();
-    private final ExecutorService aiExecutor = Executors.newSingleThreadExecutor();
     private final ExecutorService network = Executors.newSingleThreadExecutor();
     private WebView web;
     private History history;
     private Spotify spotify;
     private ServerSocket authSocket;
     private Catalog catalog;
-    private AiPlanner ai;
 
     @Override public void onCreate(Bundle savedState) {
         super.onCreate(savedState);
         history = new History(this);
         spotify = new Spotify(this);
         catalog = new Catalog(this);
-        ai = new AiPlanner(this);
+        getSharedPreferences("openai", MODE_PRIVATE).edit().remove("key").apply();
         loadPage();
     }
 
@@ -153,7 +151,6 @@ public final class MainActivity extends Activity {
         disk.shutdown();
         network.shutdown();
         catalogExecutor.shutdownNow();
-        aiExecutor.shutdownNow();
         if (web != null) web.destroy();
         super.onDestroy();
     }
@@ -175,15 +172,22 @@ public final class MainActivity extends Activity {
                     case "spotifyStatus": execute(network, id, () -> spotify.status()); break;
                     case "recent": execute(network, id, () -> spotify.recent()); break;
                     case "suggestGenres": execute(catalogExecutor, id, () -> suggestGenres(data.getString("artist"))); break;
-                    case "artistCatalog": execute(catalogExecutor, id, () -> catalog.artist(data.getString("artist"))); break;
+                    case "artistCatalog": execute(catalogExecutor, id, () -> catalog.artist(data.getString("artist"),
+                        data.optString("title"), data.optString("album"))); break;
+                    case "artwork": execute(catalogExecutor, id, () -> catalog.artwork(data.getString("kind"),
+                        data.getString("artist"), data.optString("title"), data.optString("album"), data.optBoolean("retry"))); break;
+                    case "shareText": runOnUiThread(() -> {
+                        try {
+                            String text = data.optString("text").trim();
+                            if (text.isEmpty() || text.length() > 2500) throw new IOException("Texto indisponível.");
+                            Intent share = new Intent(Intent.ACTION_SEND).setType("text/plain")
+                                .putExtra(Intent.EXTRA_TEXT, text);
+                            startActivity(Intent.createChooser(share, "Compartilhar pelo Android"));
+                            deliver(id, true, true);
+                        } catch (Exception error) { deliver(id, false, message(error)); }
+                    }); break;
                     case "trackCatalog": execute(catalogExecutor, id, () -> catalog.recording(data.getString("title"),
                         data.getString("artist"), data.optString("album"))); break;
-                    case "aiStatus": execute(aiExecutor, id, () -> ai.configured()); break;
-                    case "aiKey": execute(aiExecutor, id, () -> {
-                        ai.set(data.optString("key").trim());
-                        return ai.configured();
-                    }); break;
-                    case "aiPlan": execute(aiExecutor, id, () -> ai.plan(data.getString("question"))); break;
                     case "disconnect": execute(network, id, () -> {
                         closeAuthorization();
                         spotify.disconnect();

@@ -15,6 +15,10 @@ As fotos de exemplo vêm do Wikimedia Commons. As cópias incluídas foram redim
 - [SZA](https://commons.wikimedia.org/wiki/File:KendrickSZASPurs230725-19_-_54683179509_(cropped)_(cropped).jpg) · Raph_PH · [CC BY 4.0](https://creativecommons.org/licenses/by/4.0)
 - [The Weeknd](https://commons.wikimedia.org/wiki/File:The_Weeknd_Portrait_by_Brian_Ziff.jpg) · Brian Ziff · [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0)
 
+## Catálogos
+
+O Giro consulta [MusicBrainz](https://musicbrainz.org/), [Wikidata](https://www.wikidata.org/) e [Wikimedia Commons](https://commons.wikimedia.org/) para identificar artistas, edições e retratos. Os créditos e as licenças dos retratos adicionais aparecem nas páginas dos itens. As capas são obtidas do [Cover Art Archive](https://musicbrainz.org/doc/Cover_Art_Archive/API) e vinculadas à edição de origem. Os direitos das capas pertencem aos respectivos titulares.
+
 ## Tipografia
 
 Manrope é distribuída sob a [SIL Open Font License](assets/fonts/OFL-Manrope.txt).

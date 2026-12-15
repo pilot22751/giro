@@ -3,18 +3,15 @@
 const chatLog=[];
 const MONTHS=["janeiro","fevereiro","marco","abril","maio","junho","julho","agosto","setembro","outubro","novembro","dezembro"];
 let chatBusy=false;
-let aiConfigured=false;
-let aiEnabled=false;
+let lastChatPlan=null;
 let chatRevision=-1;
 
 function chatReset() {
   if (chatRevision===revision) return;
   chatRevision=revision;
   chatLog.length=0;
+  lastChatPlan=null;
 }
-
-const chatMetrics=new Set(["share","streams","minutes","topArtists","topTracks","topGenres","busyHour","activeDays","streak","first","last","skipRate","compare","unsupported"]);
-const chatPeriods=new Set(["all","today","yesterday","week","month","year","week_last","month_last","year_last","chosen","date"]);
 
 function regexMatches(value, pattern) {
   const results=[];
@@ -38,10 +35,15 @@ function parseQuestion(question, archive) {
     : has(/\b(este ano|neste ano|ano atual)\b/)? "year"
     : has(/\b(este periodo|periodo atual|periodo selecionado|nesse periodo)\b/)? "chosen" : "all";
   const basis=has(/\b(tempo|minutos|horas|duracao)\b/)?"minutes":"plays";
-  const kind=has(/\b(faixa|musica|cancao|track)\b/)?"track":has(/\b(artista|banda|cantor|cantora)\b/)?"artist":has(/\b(genero|estilo)\b/)?"genre":"any";
+  const kind=has(/\b(album|albuns|discos?)\b/)?"album":has(/\b(faixas?|musicas?|cancao|cancoes|tracks?)\b/)?"track":has(/\b(artistas?|bandas?|cantor(?:a|es|as)?)\b/)?"artist":has(/\b(generos?|estilos?)\b/)?"genre":"any";
   const ranking=/\b(top|ranking|mais ouvi|mais ouvidos|mais ouvidas|maior numero|mais tocadas|mais tocados|mais tocou|principais|o que mais|quem eu mais|mais tempo ouvi|mais escutei)\b/;
   let metric="unsupported";
-  if (has(/\b(global|no mundo|seguidores|followers|entre os primeiros|primeiras pessoas)\b/)) metric="unsupported";
+  if (has(/\b(global|no mundo|seguidores|followers|entre os primeiros|primeiras pessoas|primeiros ouvintes)\b/)) metric="global";
+  else if (has(/\b(descobri|descobertas|conheci|comecei a ouvir)\b/) && !has(/\b(quando|primeira vez)\b/)) metric="discovery";
+  else if (has(/\b(voltou|voltaram|voltei a ouvir|redescobri)\b/)) metric="returns";
+  else if (has(/\b(subiu|caiu|subiram|cairam|alta|virada|mudou|mudaram|posicao|posicoes|lugar|saltou)\b/) && (kind!=="any" || has(/\b(ranking|semanas?|top)\b/))) metric="movement";
+  else if (has(/\b(como mudou|mudancas|o que mudou|insights?|novidades)\b/)) metric="movement";
+  else if (has(/\b(artistas?|faixas?|albuns?)\b/) && has(/\b(cada semana|por semana|semana a semana)\b/)) metric="uniqueWeeks";
   else if (has(/\b(compare|comparar|versus|contra|diferenca|vs)\b/)) metric="compare";
   else if (has(/\b(que horas|qual hora|horario|horarios|pico de escuta|hora do dia)\b/)) metric="busyHour";
   else if (has(/\b(taxa de pulos|taxa de pulo|pulei|puladas|pulos|skips)\b/)) metric="skipRate";
@@ -50,8 +52,10 @@ function parseQuestion(question, archive) {
   else if (has(/\b(primeira vez|primeira escuta|primeiro registro|quando comecei)\b/)) metric="first";
   else if (has(/\b(ultima vez|ultima escuta|ultimo registro)\b/)) metric="last";
   else if (has(/\b(percentual|porcentagem|proporcao|participacao|fatia)\b/) || question.includes("%")) metric="share";
-  else if (has(ranking)) metric=has(/\b(generos?|estilos?)\b/)?"topGenres":has(/\b(faixas?|musicas?|cancoes?|tracks?)\b/)?"topTracks":"topArtists";
+  else if (has(ranking)) metric={album:"topAlbums",genre:"topGenres",track:"topTracks"}[kind] || "topArtists";
   else if (has(/\b(tempo|minutos|horas|duracao|quanto ouvi|quanto eu ouvi)\b/)) metric="minutes";
+  else if (has(/\b(quantos artistas|quais artistas|quantos albuns|quantos generos)\b/) ||
+    kind!=="any" && has(/\b(quantos|quantas)\b/) && has(/\b(diferentes|distintos|unicos|variedade)\b/)) metric="unique";
   else if (has(/\b(quantas vezes|quantos|quantas|total|streams|reproducoes|escutas|tocou|toquei)\b/)) metric="streams";
   const explicit=regexMatches(question,/["“]([^"”]+)["”]/g).map(match=>match[1].trim()).filter(Boolean);
   const amount=text.match(/\btop\s+(\d{1,2})\b/);
@@ -64,13 +68,32 @@ function parseQuestion(question, archive) {
   if (!terms.length && matchTerms.length && ["share","first","last","minutes","streams"].includes(metric)) {
     terms=[matchTerms[matchTerms.length-1]];
   }
-  return {metric,basis,kind,period,terms:terms.slice(0,2),year:yearMatch?Number(yearMatch[1]):0,
-    month:monthIndex+1,limit:amount?Number(amount[1]):5};
+  const scope=period==="all" && ["discovery","returns"].includes(metric) && !has(/\b(todo o historico|desde o comeco|desde sempre)\b/)?"rolling":period;
+  const plan={metric,basis,kind,period:scope,terms:terms.slice(0,2),year:yearMatch?Number(yearMatch[1]):0,
+    month:monthIndex+1,limit:amount?Math.min(20,Math.max(1,Number(amount[1]))):5, dates:chatDates(question)};
+  if (lastChatPlan && /^(e |e$|agora |nesse caso )/.test(text) && (period!=="all" || terms.length || metric!=="unsupported")) {
+    if (metric==="unsupported") { plan.metric=lastChatPlan.metric;plan.basis=lastChatPlan.basis; }
+    if (period==="all" && plan.dates.length<2) {
+      Object.assign(plan,{period:lastChatPlan.period,year:lastChatPlan.year,month:lastChatPlan.month,dates:lastChatPlan.dates});
+    }
+    if (!plan.terms.length) plan.terms=lastChatPlan.terms;
+    if (kind==="any") plan.kind=lastChatPlan.kind;
+  }
+  return plan;
+}
+
+function chatDates(question) {
+  return regexMatches(question,/\b(\d{1,2})\/(\d{1,2})\/(\d{4})\b/g).map(match=>{
+    const [,day,month,year]=match.map(Number);
+    const date=new Date(year,month-1,day);
+    return date.getFullYear()===year && date.getMonth()===month-1 && date.getDate()===day && year>=1970 && year<=2100 ? date : null;
+  }).filter(Boolean).slice(0,2);
 }
 
 function findChatNames(text, archive, kind) {
   const sources=kind==="genre"?[archive.genres]:kind==="track"?[archive.tracks,archive.artists]:
-    kind==="artist"?[archive.artists]:[archive.artists,archive.tracks,archive.genres];
+    kind==="album"?[archive.albums,archive.artists]:kind==="artist"?[archive.artists]:
+    [archive.artists,archive.tracks,archive.albums,archive.genres];
   const padded=" "+text+" ";
   const matches=[];
   for (const source of sources) {
@@ -89,17 +112,11 @@ function findChatNames(text, archive, kind) {
   return seen.sort((a,b)=>a.start-b.start).map(match=>match.name);
 }
 
-function sanitizePlan(raw) {
-  if (!raw || !chatMetrics.has(raw.metric) || !chatPeriods.has(raw.period)) return null;
-  return {metric:raw.metric,period:raw.period,
-    terms:(Array.isArray(raw.terms)?raw.terms:[]).filter(term=>typeof term==="string").slice(0,2).map(term=>term.slice(0,180)),
-    year:Number.isInteger(raw.year) && raw.year>=1970 && raw.year<=2100 ? raw.year : 0,
-    month:Number.isInteger(raw.month) && raw.month>=1 && raw.month<=12 ? raw.month : 0,
-    basis:raw.basis==="minutes"?"minutes":"plays",kind:["artist","track","genre"].includes(raw.kind)?raw.kind:"any",
-    limit:Number.isInteger(raw.limit)?Math.min(20,Math.max(1,raw.limit)):5};
-}
-
 function chatRange(plan, reference=now()) {
+  if (plan.dates.length===1) {
+    const [anchor]=plan.dates;
+    return {span:spanFor("day",anchor),label:fullDay.format(anchor),period:"day",anchor};
+  }
   const thisYear=reference.getFullYear();
   const y=plan.year || thisYear;
   if (plan.period==="date") {
@@ -108,6 +125,10 @@ function chatRange(plan, reference=now()) {
     return {span:spanFor(period,anchor),label:plan.month?longMonth.format(anchor):String(y),period,anchor};
   }
   if (plan.period==="chosen") return {span:spanFor(state.period,state.at),label:spanLabel(),period:state.period,anchor:state.at};
+  if (plan.period==="rolling") {
+    const day=midnight(reference);
+    return {span:[daysLater(day,-27),daysLater(day,1)],label:"Últimos 28 dias",period:"rolling",anchor:day};
+  }
   const byPeriod={today:"day",yesterday:"day",week:"week",week_last:"week",month:"month",month_last:"month",year:"year",year_last:"year",all:"all"};
   let anchor=reference;
   const period=byPeriod[plan.period] || "all";
@@ -121,13 +142,13 @@ function chatRange(plan, reference=now()) {
 function chatLookup(term, archive, kind) {
   const normalized=GiroAnalytics.norm(term);
   if (!normalized) return [];
-  const searches={artist:["artists"],track:["tracks"],genre:["genres"],any:["artists","tracks","genres"]};
+  const searches={artist:["artists"],track:["tracks"],album:["albums"],genre:["genres"],any:["artists","tracks","albums","genres"]};
   const match=[];
   for (const category of searches[kind] || searches.any) {
     for (const item of archive.model[category]) {
       const names=[GiroAnalytics.norm(item.name)];
-      if (category==="tracks" && item.sub) names.push(GiroAnalytics.norm(item.name+" "+item.sub));
-      if (names.includes(normalized)) match.push({category,item,label:category==="tracks"?item.name+" · "+item.sub:item.name});
+      if (["tracks","albums"].includes(category) && item.sub) names.push(GiroAnalytics.norm(item.name+" "+item.sub));
+      if (names.includes(normalized)) match.push({category,item,label:item.sub?item.name+" · "+item.sub:item.name});
     }
     if (match.length && kind==="any") break;
   }
@@ -135,7 +156,10 @@ function chatLookup(term, archive, kind) {
 }
 
 function chatAnswer(plan, archive, question) {
+  if (plan.metric==="movement") return chatMovement(plan,archive,question);
   const period=chatRange(plan);
+  if (plan.metric==="global") return {text:"Seu ZIP do Spotify traz o histórico da sua conta. Para verificar uma posição entre todos os ouvintes, seria preciso ter os dados do Spotify sobre outras contas. Posso localizar sua primeira reprodução e comparar com a data de lançamento quando ela estiver no catálogo."};
+  if (plan.metric==="discovery" || plan.metric==="returns") return chatDiscoveries(plan,archive,question,period);
   const [start,end]=period.span;
   const data=period.period==="all"?archive.rows:archive.rows.filter(row=>row[0]>=+start && row[0]<+end);
   const denominator=plan.basis==="minutes"?data.reduce((n,row)=>n+row[1],0):data.length;
@@ -148,7 +172,7 @@ function chatAnswer(plan, archive, question) {
     return matches.length || !plan.metric.startsWith("top") ? matches : chatLookup(term,archive,"any");
   });
   const multi=lookup.find(items=>items.length>1);
-  if (multi) return {text:`Encontrei faixas com esse nome. Qual delas você quer?\n${multi.slice(0,4).map(x=>"• "+x.label).join("\n")}`,period:period.label};
+  if (multi) return {text:`Encontrei mais de um item com esse nome. Qual você quer?\n${multi.slice(0,4).map(x=>"• "+x.label).join("\n")}`,period:period.label};
   const invalid=lookup.findIndex(items=>items.length===0);
   const item=lookup[0] && lookup[0][0];
   const subject=item?item.label:"Você";
@@ -165,7 +189,7 @@ function chatAnswer(plan, archive, question) {
     return {text:item?`Você ouviu ${subject} por ${duration(time,true)} em ${plural(scope.length,"reprodução","reproduções")}.`:`Você acumulou ${duration(time,true)} em ${plural(scope.length,"reprodução","reproduções")}.`,period:period.label};
   }
   if (plan.metric.startsWith("top")) {
-    const category={topArtists:"artists",topTracks:"tracks",topGenres:"genres"}[plan.metric];
+    const category={topArtists:"artists",topTracks:"tracks",topAlbums:"albums",topGenres:"genres"}[plan.metric];
     if (!category) return {text:"Escolha uma categoria de ranking.",period:period.label};
     const accum=makeModel(scope)[category], order=plan.basis==="minutes"?"ms":"count";
     const list=accum.slice().sort((a,b)=>b[order]-a[order] || b.count-a.count).slice(0,plan.limit);
@@ -188,6 +212,24 @@ function chatAnswer(plan, archive, question) {
       return {text:`Neste período: ${human(a)}.\nNo período anterior: ${human(b)}.\n${verb}`,period:period.label};
     }
     return {text:"Diga dois artistas ou indique um período. Por exemplo, “compare SZA e Beyoncé” ou “compare este mês com o anterior”.",period:period.label};
+  }
+  if (plan.metric==="unique" || plan.metric==="uniqueWeeks") {
+    const category=chatCategory(plan,question);
+    const label={artists:"artistas",tracks:"faixas",albums:"álbuns",genres:"gêneros"}[category];
+    if (plan.metric==="unique") return {text:`O recorte tem ${count.format(makeModel(scope)[category].length)} ${label} diferentes.`,period:period.label};
+    const weeks=new Map();
+    for (const row of scope) {
+      const start=+spanFor("week",new Date(row[0]))[0];
+      if (!weeks.has(start)) weeks.set(start,new Set());
+      const value=category==="artists"?key(row[3]):category==="tracks"?GiroAnalytics.trackKey(row):
+        category==="albums" && row[4]?JSON.stringify([key(row[3]),key(row[4])]):"";
+      if (value) weeks.get(start).add(value);
+      if (category==="genres") for (const genre of row[6].split(";").map(key).filter(Boolean)) weeks.get(start).add(genre);
+    }
+    const recent=[...weeks].sort(([a],[b])=>b-a).slice(0,8).reverse();
+    return {text:recent.length ? `Nas últimas ${recent.length} semanas do recorte com escutas:\n`+
+      recent.map(([at,items])=>`${compareDates([new Date(at),daysLater(new Date(at),7)])}: ${items.size} ${label}`).join("\n")
+      : "Não encontrei semanas com escutas nesse recorte.",period:period.label};
   }
   const stats=GiroAnalytics.summarize(scope,[+start,+end]);
   if (!stats.count) return {text:"Não há reproduções nesse recorte.",period:period.label};
@@ -214,24 +256,113 @@ function chatAnswer(plan, archive, question) {
   }
 }
 
+function chatDiscoveries(plan,archive,question,period) {
+  const discovery=plan.metric==="discovery";
+  const category=plan.kind==="any" && !discovery?"tracks":chatCategory(plan,question);
+  const itemId={artists:row=>key(row[3]),tracks:GiroAnalytics.trackKey,
+    albums:row=>row[4]?`${key(row[3])}\u0001${key(row[4])}`:""};
+  const unsupported={text:"Posso buscar primeiras escutas e retornos de artistas, faixas e álbuns.",period:period.label};
+  if (!itemId[category]) return unsupported;
+  const [start,end]=period.span.map(Number);
+  const played=new Map(), hits=new Map();
+  for (let i=archive.rows.length-1;i>=0;i--) {
+    const row=archive.rows[i], at=row[0];
+    if (at>=end) break;
+    const id=itemId[category](row);
+    if (!id) continue;
+    const previous=played.get(id);
+    const gap=previous===undefined ? 0 : Math.floor((at-previous)/86400000);
+    if (at>=start && (discovery?previous===undefined:gap>=90)) hits.set(id,{at,gap});
+    played.set(id,at);
+  }
+  const byId=new Map(archive.model[category].map(item=>[item.id,item]));
+  const recent=[...hits.keys()].sort((a,b)=>hits.get(b).at-hits.get(a).at).map(id=>byId.get(id)).filter(Boolean)
+    .filter(item=>!plan.terms.length || plan.terms.some(term=>GiroAnalytics.norm(term)===GiroAnalytics.norm(item.name)))
+    .slice(0,plan.limit);
+  const text=recent.map(item=>{
+    const {at,gap}=hits.get(item.id);
+    return `• ${item.name} · ${fullDay.format(at)}${discovery?"":` · ${gap} dias desde a escuta anterior`}`;
+  }).join("\n");
+  return {text: text || (discovery?"Não encontrei primeiras escutas nesse recorte.":"Não encontrei retornos após uma pausa de 90 dias nesse recorte."),
+    period:period.label,links:recent.slice(0,3).map(item=>({item,kind:category}))};
+}
+
+function chatCategory(plan,question) {
+  const categories={artist:"artists",track:"tracks",album:"albums",genre:"genres"};
+  if (categories[plan.kind]) return categories[plan.kind];
+  const text=GiroAnalytics.norm(question);
+  if (/\b(albuns|discos)\b/.test(text)) return "albums";
+  if (/\b(faixas|musicas|cancoes)\b/.test(text)) return "tracks";
+  if (/\b(generos|estilos)\b/.test(text)) return "genres";
+  return "artists";
+}
+
+function chatMovement(plan,archive,question) {
+  const category=chatCategory(plan,question);
+  const criteria=plan.basis==="minutes"?"ms":"count";
+  const text=GiroAnalytics.norm(question);
+  let pair=recentWeekPair(archive.rows);
+  if (plan.dates.length===2) {
+    const dates=plan.dates.slice().sort((a,b)=>a-b);
+    pair={before:spanFor("week",dates[0]),after:spanFor("week",dates[1])};
+    if (+pair.before[0]===+pair.after[0]) return {text:"As duas datas caem na mesma semana. Escolha datas em semanas diferentes."};
+  } else if (plan.period!=="all" || plan.dates.length===1) {
+    const requested=chatRange(plan);
+    if (requested.period!=="all") {
+      const [start,end]=requested.span;
+      const finish=new Date(Math.min(+end,+daysLater(midnight(now()),1)));
+      const [oldStart,oldEnd]=spanFor(requested.period,daysLater(start,-1));
+      const dayNumber=date=>Date.UTC(date.getFullYear(),date.getMonth(),date.getDate())/86400000;
+      const length=dayNumber(finish)-dayNumber(start);
+      const beforeEnd=finish<end ? new Date(Math.min(+oldEnd,+daysLater(oldStart,length))) : oldEnd;
+      pair={before:[oldStart,beforeEnd],after:[start,finish]};
+    }
+  }
+  const compared=compareListening(archive.rows,pair,category,criteria);
+  if (!compared || !compared.before.total || !compared.after.total) {
+    return {text:"Preciso de escutas nos dois períodos para comparar posições. Experimente indicar duas datas em semanas diferentes, como 03/08/2026 e 10/08/2026."};
+  }
+  const caption=`${compareDates(pair.before)} × ${compareDates(pair.after)}`;
+  const match=plan.terms.length ? chatLookup(plan.terms[0],archive,plan.kind) : [];
+  if (plan.terms.length && match.length!==1) return {text:`Qual item você quer comparar? Procure pelo nome exato em Explorar e tente novamente.`,period:caption};
+  if (match.length===1 && match[0].category!==category) {
+    const group=match[0].category;
+    const alternate=compareListening(archive.rows,pair,group,criteria);
+    const story=movementPhrase(alternate,match[0].item.id);
+    return {text:story?story.text:"Esse item ficou fora dos dois rankings.",period:caption,
+      links:story && group!=="genres" ? [{item:story.item,kind:group}] : []};
+  }
+  const askedFall=/\b(caiu|cairam|queda|desceu|perdeu)\b/.test(text);
+  const changes=[...compared.newRanks.values()].filter(item=>compared.oldRanks.has(item.id)).map(item=>({
+    id:item.id, delta:compared.oldRanks.get(item.id).rank-item.rank
+  })).filter(entry=>askedFall?entry.delta<0:entry.delta>0).sort((a,b)=>askedFall?a.delta-b.delta:b.delta-a.delta);
+  const id=match[0]?.item.id || changes[0]?.id;
+  const story=id ? movementPhrase(compared,id) : null;
+  return {text:story ? story.text : match.length ? "Esse item ficou fora dos dois rankings." :
+    askedFall ? "Nenhum dos itens presentes nos dois períodos caiu de posição nesse recorte." :
+      `Nenhum dos itens presentes nos dois períodos subiu de posição. Você ouviu ${compared.before.artists.length} artistas no primeiro período e ${compared.after.artists.length} no segundo.`,
+    period:caption,links:story && category!=="genres"?[{item:story.item,kind:category}]:[]};
+}
+
 function chatScreen() {
   chatReset();
   const example=isDemo()?"Billie Eilish":model && model.artists[0] ? model.artists[0].name : "um artista";
-  const suggestions=[`Qual a porcentagem de streams de ${example}?`,"Em que horário tive mais minutos?","Qual meu top 5 de músicas?","Quantos minutos ouvi no mês passado?"];
-  return welcome("Chat musical","Pergunte sobre suas próprias escutas.")+
+  const suggestions=["Quem mais subiu no ranking entre as semanas?",`Qual a porcentagem de streams de ${example}?`,
+    "Qual álbum eu mais ouvi?","Quantos artistas diferentes ouvi por semana?","Quais artistas descobri neste mês?"];
+  return welcome("Chat musical","Seu histórico responde, mesmo offline.")+insightDeck()+
     `<section class="chat-shell"><div class="chat-top"><span class="tile-icon">${icon("chat")}</span><div><h2>Conversa com o Giro</h2>
-      <p>${aiEnabled?"Interpretação com IA · cálculos no aparelho":"Análise local do seu histórico"}</p></div>
-      ${native ? button("Configurar IA","spark","chat:settings","secondary small") : ""}</div>
+      <p>Perguntas e cálculos no aparelho</p></div>
+      ${chatLog.length ? button("Nova conversa","refresh","chat:clear","secondary small") : ""}</div>
     <div class="chat-thread" role="log" aria-live="polite">${chatLog.length ? chatLog.map(entry=>{
       const links=(entry.links || []).map(item=>{
         const i=listActions.push({type:"group",item:item.item,kind:item.kind})-1;
         return button(item.item.name,"right","row","secondary small",i);
       }).join("");
       return `<div class="chat-message ${entry.role}"><small>${entry.role==="user"?"Você":"Giro"}</small><p>${esc(entry.text)}</p>
-        ${entry.period ? `<span class="chat-scope">${esc(capital(entry.period))} · ${entry.cloud?"Consulta interpretada pela IA":"Cálculo local"}</span>`:""}
+        ${entry.period ? `<span class="chat-scope">${esc(capital(entry.period))} · Cálculo local</span>`:""}
         ${links ? `<div class="actions chat-links">${links}</div>`:""}</div>`;
-    }).join("") : `<div class="chat-welcome"><span class="tile-icon">${icon("spark")}</span><h3>O que sua música conta?</h3>
-      <p>Pergunte por porcentagens, comparações, picos de escuta ou a primeira vez que ouviu uma faixa.</p></div>`}
+    }).join("") : `<div class="chat-welcome"><span class="tile-icon">${icon("spark")}</span><h3>O que mudou na sua trilha sonora?</h3>
+      <p>Pergunte pelo ranking de um artista, compare duas semanas ou continue com “e no mês passado?”.</p></div>`}
       ${chatBusy ? loading("Analisando seu histórico…") : ""}</div>
     ${!chatLog.length ? `<div class="chat-prompts">${suggestions.map(s=>button(s,"arrow","chat:prompt","secondary small",s)).join("")}</div>` : ""}
     <form class="chat-compose" id="chat-compose"><input name="question" type="text" maxlength="450" required autocomplete="off" aria-label="Sua pergunta" placeholder="Pergunte sobre sua música…">
@@ -256,25 +387,11 @@ async function sendChat(question) {
   renderChatUpdate();
   try {
     const archive=await completeHistory();
-    let plan=parseQuestion(question,archive);
-    let cloud=false;
-    let engineError="";
-    if (aiEnabled && aiConfigured && native) {
-      try {
-        const remote=sanitizePlan(await call("aiPlan",{question}));
-        if (remote && remote.metric!=="unsupported") {
-          const candidate=chatAnswer(remote,archive,question);
-          if (!candidate.text.startsWith("Não encontrei")) {
-            plan=remote;
-            cloud=true;
-          }
-        }
-      } catch (error) { engineError=error.message; }
-    }
     if (revision!==token) return;
+    const plan=parseQuestion(question,archive);
     const answer=chatAnswer(plan,archive,question);
-    if (engineError) answer.text+="\n\nIA indisponível. Usei o cálculo local. "+engineError;
-    chatLog.push({role:"assistant",cloud,...answer});
+    if (plan.metric!=="unsupported") lastChatPlan=plan;
+    chatLog.push({role:"assistant",...answer});
   } catch (error) {
     if (revision===token) chatLog.push({role:"assistant",text:error.message});
   } finally {
@@ -284,31 +401,10 @@ async function sendChat(question) {
 }
 
 async function chatAction(action,value) {
-  if (action==="prompt") { await sendChat(value);return; }
-  if (action==="settings") {
-    aiConfigured=await call("aiStatus");
-    modal("Interpretação com OpenAI",`<p class="dialog-copy">Ao ativar a IA, o Giro envia somente a pergunta à OpenAI para interpretá-la.
-      Os arquivos importados e os cálculos permanecem no aparelho. O uso da chave pode gerar cobrança na sua conta de API.</p>
-      <label class="field">Chave da API<input type="password" id="giro-ai-key" spellcheck="false" maxlength="450" autocomplete="off" placeholder="${aiConfigured?"Uma chave está salva":"Cole sua chave de API"}"></label>
-      <label class="check-line"><input type="checkbox" id="giro-ai-enable" ${aiEnabled?"checked":""}> Usar IA para interpretar perguntas</label>`,
-      (aiConfigured?button("Remover chave",null,"chat:remove","secondary small"):"")+button("Salvar","check","chat:save","primary small"));
-  }
-  if (action==="save") {
-    const value=$("#giro-ai-key").value.trim();
-    if (value) aiConfigured=await call("aiKey",{key:value});
-    if ($("#giro-ai-enable").checked && !aiConfigured) throw new Error("Informe uma chave para ativar a interpretação com IA.");
-    aiEnabled=aiConfigured && $("#giro-ai-enable").checked;
-    if (aiEnabled) localStorage.setItem("giro-remote-chat","on");
-    else localStorage.removeItem("giro-remote-chat");
-    dialog.close();
-    render();
-    toast(aiEnabled?"Interpretação com IA ativada.":"Chat local ativado.");
-  }
-  if (action==="remove") {
-    await call("aiKey",{key:""});
-    aiConfigured=false;
-    aiEnabled=false;
-    localStorage.removeItem("giro-remote-chat");
-    dialog.close();render();toast("Chave removida.");
+  if (action==="prompt") await sendChat(value);
+  else if (action==="clear" && !chatBusy) {
+    chatLog.length=0;
+    lastChatPlan=null;
+    renderChatUpdate();
   }
 }
