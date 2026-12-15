@@ -263,7 +263,7 @@ function makeModel(data) {
     list[name] = [...groups[name].values()].sort((a,b) => b.count-a.count || b.ms-a.ms || a.name.localeCompare(b.name,"pt-BR"));
   }
   const hour = hours.indexOf(Math.max(...hours));
-  return {...list, ms, tagged, hour, dates:dates.size, total:data.length, unknown:data.filter(row=>row[9]==="listenbrainz_unknown_duration" && row[1]===0).length};
+  return {...list, ms, tagged, hour, dates:dates.size, total:data.length, unknown:data.filter(row=>row[8]==="listenbrainz_unknown_duration" && row[1]===0).length};
 }
 
 function barsFor(data, unit="count") {
