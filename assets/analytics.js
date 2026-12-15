@@ -15,6 +15,7 @@ const GiroAnalytics = (() => {
     const hours = Array.from({length:24}, (_,i) => ({i,ms:0,count:0}));
     const week = Array.from({length:7}, (_,i) => ({i,ms:0,count:0}));
     const heat = Array.from({length:7}, () => Array(24).fill(0));
+    const heatCount = Array.from({length:7}, () => Array(24).fill(0));
     const days = new Map();
     const months = new Map();
     const reasons = new Map();
@@ -31,6 +32,7 @@ const GiroAnalytics = (() => {
       last=Math.max(last,end);
       hours[d.getHours()].count++;
       week[weekday].count++;
+      heatCount[weekday][d.getHours()]++;
       const dk=dayKey(d);
       const day=days.get(dk) || {at:end,ms:0,count:0};
       day.ms+=duration; day.count++;
@@ -65,7 +67,7 @@ const GiroAnalytics = (() => {
       previous=day;
     }
     return {ms,count:rows.length,first:rows.length ? first : null,last:rows.length ? last : null,
-      hours,week,heat,days:days.size,streak,flags,reasons,
+      hours,week,heat,heatCount,days:days.size,streak,flags,reasons,
       busiestDay:most([...days.values()]),months:[...months.values()].sort((a,b)=>a.at-b.at)};
   }
 
