@@ -63,6 +63,7 @@ let rows = [];
 let selectedBars;
 let libraryStatus = "";
 let recentRows = null;
+let registeredRecentRows = [];
 let loadingRecent = false;
 let spotifyConnected = false;
 let lb = {user:"",last:0}, lbBusy=false, lbMessage="", lbNext=0;
@@ -72,7 +73,7 @@ async function syncLB(force=false) {
   lbNext=Date.now()+300000;
   try {
     lb=await call("lbStatus");
-    if (!lb.user) return;
+    if (!lb.user) { if(force) toast("Vincule seu ListenBrainz para atualizar as estatísticas."); return; }
     if (force && state.tab==="library") render();
     const result=await call("lbSync");
     lb=await call("lbStatus");
@@ -84,6 +85,7 @@ async function syncLB(force=false) {
       if (followingLatest && info.max) { state.at=midnight(new Date(info.max)); archiveYear=state.at.getFullYear(); }
       await refresh();
     }
+    await loadRegisteredRecent();
     if (force) toast(lbMessage);
   } catch(error) {
     lbMessage=error.message;
@@ -495,7 +497,7 @@ function library() {
         <span class="rank-title"><strong>${esc(item.title)}</strong><small>${esc([item.artist,item.album].filter(Boolean).join(" · "))}</small></span>
         <span class="rank-value">${Number.isFinite(at) ? shortDate.format(at) + " · " + clock.format(at) : ""}${icon("link")}</span></button></li>`;
     }).join("");
-    nowPlaying = `<section class="panel section"><div class="panel-head"><div><h2>Reproduções recentes</h2><p>Até 50 reproduções retornadas pelo Spotify.</p></div>
+    nowPlaying = `<section class="panel section"><div class="panel-head"><div><h2>Consulta do Spotify (prévia)</h2><p>Até 50 reproduções retornadas pelo Spotify. A confirmação de registro para estatísticas aparece na seção abaixo.</p></div>
       <span class="spotify-label">${icon("spotify")} Spotify</span></div>
       ${list ? `<ol class="history-list">${list}</ol>` : empty("Sem reproduções recentes","Toque uma faixa no Spotify e atualize a consulta.")}</section>`;
   }
@@ -521,7 +523,7 @@ function library() {
         : `<label class="field">Usuário ListenBrainz<input id="lb-user" maxlength="100" autocomplete="off" placeholder="Seu nome de usuário"></label>
         ${button("Vincular histórico",null,"lbConnect","green","",lbBusy)}`}
       <p role="status">${esc(lbMessage)}</p></section>` : ""}
-  </div>${nowPlaying}
+  </div>${native ? `<section class="panel section"><div class="panel-head"><div><h2>Histórico contabilizado</h2><p>Registros do mesmo banco que alimenta os gráficos, tabelas e rankings.</p></div>${button("Atualizar estatísticas","refresh","lbSync","green small","",lbBusy)}</div>${registeredRecentRows.length ? `<ol class="history-list">${registeredRecentRows.map(row=>`<li>${trackButton(row,true)}</li>`).join("")}</ol>` : empty("Nenhuma escuta salva","Vincule o ListenBrainz ou importe seu histórico.")}</section>` : ""}${nowPlaying}
   <section class="section panel"><div class="panel-head"><div><h2>Dados locais</h2><p>${info.total ? plural(info.total,"reprodução registrada","reproduções registradas") : isDemo() ? "A biblioteca está exibindo dados fictícios." : "Nenhuma reprodução importada."}</p></div></div>
     <div class="actions">
       ${info.total ? button("Apagar histórico",null,"clearDialog","danger small") : button(isDemo()?"Ocultar exemplo":"Ativar exemplo",null,"demo","secondary small")}
@@ -583,7 +585,7 @@ function chooseTab(tab) {
   state.limit=30;
   state.query="";
   refresh(false);
-  if (tab==="library" && native) {updateSpotify(recentRows===null); call("lbStatus").then(value=>{lb=value;if(state.tab==="library")render();}).catch(()=>{});syncLB();}
+  if (tab==="library" && native) {loadRegisteredRecent().then(()=>{if(state.tab==="library")render();}).catch(()=>{});updateSpotify(recentRows===null); call("lbStatus").then(value=>{lb=value;if(state.tab==="library")render();}).catch(()=>{});syncLB();}
 
 }
 function changeDate(date) {
@@ -685,6 +687,14 @@ async function updateSpotify(autoRecent) {
     if (autoRecent && spotifyConnected) await fetchRecent();
   } catch(error) { if (autoRecent) toast(error.message); }
 }
+async function loadRegisteredRecent() {
+  if(!native) return;
+  const latest=await call("info");
+  if(!latest.total) {registeredRecentRows=[];return;}
+  const until=4102444800000;
+  const page=await call("page",{from:0,until,time:until,id:Number.MAX_SAFE_INTEGER});
+  registeredRecentRows=page.rows.slice(0,50);
+}
 async function fetchRecent() {
   if (loadingRecent) return;
   loadingRecent=true;
@@ -692,6 +702,7 @@ async function fetchRecent() {
   try { recentRows=await call("recent"); }
   catch(error) { toast(error.message);await updateSpotify(false); }
   finally { loadingRecent=false;if (state.tab==="library") render(); }
+  await syncLB(true);
 }
 
 async function importDone(result) {
@@ -703,6 +714,7 @@ async function importDone(result) {
   if (result.errors) parts.push(result.error || "Alguns arquivos não puderam ser importados");
   libraryStatus=parts.length ? parts.join(" · ") + "." : "Nenhuma faixa encontrada. Selecione os arquivos de histórico de streaming do Spotify.";
   await readInfo();
+  if(native) await loadRegisteredRecent();
   revision++;
   if (info.max && (result.added || result.updated)) {
     state.at=midnight(new Date(info.max));
@@ -933,7 +945,8 @@ window.giroBack=()=>{
   if(native) {
     syncLB();
     setInterval(()=>syncLB(),60000);
-    document.addEventListener("visibilitychange",()=>{if(!document.hidden)syncLB();});
-    window.addEventListener("focus",()=>syncLB());
+    const resumeSync=()=>{if(!document.hidden){lbNext=Math.min(lbNext,Date.now()+15000);syncLB();}};
+    document.addEventListener("visibilitychange",resumeSync);
+    window.addEventListener("focus",resumeSync);
   }
 })();
