@@ -20,11 +20,22 @@ Diário musical para Android. Importe seu histórico do Spotify e revisite artis
 2. Experimente com os dados de exemplo ou abra **Biblioteca → Selecionar arquivos**.
 3. Selecione o ZIP exportado do Spotify ou os JSON de histórico comum ou estendido. O estendido inclui álbuns e indicadores de reprodução.
 
-A aba **Biblioteca → Spotify** oferece consulta de escutas recentes com um Client ID da Web API. Cadastre `http://127.0.0.1:43827/callback` como URI de retorno e autorize a conta no navegador. Os dados da consulta ficam nessa aba. As estatísticas e os recaps usam os arquivos importados. [Política de desenvolvimento do Spotify](https://developer.spotify.com/policy)
+A aba **Biblioteca → Spotify** oferece consulta de escutas recentes com um Client ID da Web API. Cadastre `http://127.0.0.1:43827/callback` como URI de retorno e autorize a conta no navegador. Os dados da consulta ficam nessa aba e não são usados para métricas, conforme a política da Web API. Os gráficos usam os arquivos importados e, na versão experimental, as novas escutas observadas localmente pelo Android. [Política de desenvolvimento do Spotify](https://developer.spotify.com/policy)
 
 No **Chat**, experimente “qual porcentagem dos meus streams foi de Beyoncé?” ou “como The Beatles subiu entre as semanas?”. Para comparar rankings de duas semanas específicas, informe duas datas com dia, mês e ano.
 
 Para usar um modelo online no Android, abra **Chat → NVIDIA**, cole uma chave de API e marque **Usar NVIDIA nas respostas do Chat**. O modelo recomendado é `nvidia/nemotron-3.5-lightning-30b-a3b`. Atualizações do modelo padrão mantêm a chave já salva. **Testar conexão** faz uma consulta curta sem usar os dados do seu histórico. Em uma conversa online, o app envia a pergunta, um trecho da conversa e o resultado resumido usado na resposta. A chave fica criptografada no aparelho. [Obter chave de API no NVIDIA Build](https://build.nvidia.com/nvidia/nemotron-3.5-lightning-30b-a3b)
+
+## Registro automático local (experimental)
+
+1. No Android, abra **Biblioteca → Registro automático no Android → Ativar registro**.
+2. Na tela de configurações do sistema, autorize o acesso às notificações para Giro. Essa permissão é necessária para consultar as sessões de mídia ativas. O Giro não lê o texto de notificações nem grava áudio; observa apenas a sessão do Spotify.
+3. Ouça uma música no Spotify no próprio aparelho por pelo menos 30 segundos e troque de faixa. As novas escutas serão salvas no SQLite e os gráficos são atualizados ao abrir o app ou em até 15 segundos com o Giro visível.
+4. Para parar, desative o registro no Giro ou revogue a permissão no Android.
+
+O tempo registrado é uma estimativa conservadora dos intervalos de reprodução observados pelo aparelho. O serviço não recupera escutas antigas, não acompanha necessariamente Spotify Connect, outras plataformas, podcasts ou aparelhos, e pode perder dados se o Android suspender ou matar o processo. Importações posteriores substituem registros locais quando a correspondência é inequívoca dentro das tolerâncias de tempo e duração; divergências podem exigir revisão manual. Não é uma contagem oficial de streams.
+
+**Instalação da prévia:** o APK experimental gerado sem a chave original terá assinatura diferente e não atualizará a instalação existente. Não desinstale o Giro atual sem antes preservar seus arquivos de histórico e outros dados. Para uma atualização normal, compile com a chave privada original (não a publique no GitHub). A versão principal permanece intocada.
 
 ## Como os números são calculados
 
