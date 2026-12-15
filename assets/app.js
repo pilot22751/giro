@@ -76,11 +76,12 @@ async function syncLB(force=false) {
     if (force && state.tab==="library") render();
     const result=await call("lbSync");
     lb=await call("lbStatus");
-    lbMessage=result.added ? result.added+" novas escutas sincronizadas." : "Histórico sincronizado; nenhuma escuta nova.";
+    lbMessage=`Recebidas: ${result.received} · Válidas: ${result.eligible} · Novas: ${result.added} · Já salvas: ${result.duplicate} · Atualizadas: ${result.updated}.`;
     if (result.added || result.updated) {
-      const wasEmpty=!info.total;
+      const previousMax=info.max;
+      const followingLatest=!previousMax || +midnight(new Date(previousMax))===+state.at || +midnight(now())===+state.at;
       await readInfo(); revision++;
-      if (wasEmpty && info.max) { state.at=midnight(new Date(info.max)); archiveYear=state.at.getFullYear(); }
+      if (followingLatest && info.max) { state.at=midnight(new Date(info.max)); archiveYear=state.at.getFullYear(); }
       await refresh();
     }
     if (force) toast(lbMessage);
@@ -262,10 +263,10 @@ function makeModel(data) {
     list[name] = [...groups[name].values()].sort((a,b) => b.count-a.count || b.ms-a.ms || a.name.localeCompare(b.name,"pt-BR"));
   }
   const hour = hours.indexOf(Math.max(...hours));
-  return {...list, ms, tagged, hour, dates:dates.size, total:data.length};
+  return {...list, ms, tagged, hour, dates:dates.size, total:data.length, unknown:data.filter(row=>row[9]==="listenbrainz_unknown_duration" && row[1]===0).length};
 }
 
-function barsFor(data) {
+function barsFor(data, unit="count") {
   const [start,end] = spanFor(state.period,state.at);
   const segments = [];
   const push = (at, label, title) => segments.push({at:+at,label,title,value:0});
@@ -296,7 +297,7 @@ function barsFor(data) {
   for (const row of data) {
     let index = segments.length - 1;
     while (index > 0 && row[0] < segments[index].at) index--;
-    if (index >= 0) segments[index].value += row[1];
+    if (index >= 0) segments[index].value += unit==="ms" ? row[1] : 1;
   }
   return segments;
 }
@@ -337,7 +338,7 @@ function metric(glyph, value, label) {
   return `<div class="metric"><span class="metric-icon">${icon(glyph)}</span><div><strong>${esc(value)}</strong><small>${label}</small></div></div>`;
 }
 function metrics(m) {
-  return `<div class="metric-grid">${metric("time",duration(m.ms),"Tempo ouvido")}${metric("music",count.format(m.total),"Reproduções")}${metric("mic",count.format(m.artists.length),"Artistas")}</div>`;
+  return `<div class="metric-grid">${metric("time",duration(m.ms),m.unknown?"Tempo conhecido":"Tempo ouvido")}${metric("music",count.format(m.total),"Reproduções")}${metric("mic",count.format(m.artists.length),"Artistas")}</div>`;
 }
 function empty(title, text, glyph="music", action="") {
   return `<div class="empty"><span class="tile-icon">${icon(glyph)}</span><h3>${esc(title)}</h3><p>${esc(text)}</p>${action}</div>`;
@@ -365,9 +366,9 @@ function chart() {
   const top = selectedBars.findIndex(bar=>bar.value===max);
   const initial = selectedBars[top];
   let descriptor = {day:"Em blocos de 2 horas",week:"Por dia",month:"Em blocos de 3 dias",year:"Por mês",all:"Ao longo dos anos"};
-  return `<div class="panel"><div class="panel-head"><div><h2>Ritmo de escuta</h2><p>${descriptor[state.period]} · tempo ouvido</p></div>
-    <div class="chart-readout" aria-live="polite">${initial ? `${esc(initial.title)}<br><strong>${duration(initial.value,true)}</strong>` : "0min"}</div></div>
-    <div class="chart" aria-label="Gráfico do tempo ouvido">${selectedBars.map((b,i)=>`<button type="button" data-act="bar" data-v="${i}" class="chart-bar ${i===top ? "active" : ""}" aria-pressed="${i===top}" aria-label="${esc(b.title)}, ${duration(b.value,true)}"><span class="chart-track"><span class="chart-fill" style="height:${b.value ? Math.round(b.value/max*100) : 0}%"></span></span><span class="chart-label">${b.label}</span></button>`).join("")}</div></div>`;
+  return `<div class="panel"><div class="panel-head"><div><h2>Ritmo de escuta</h2><p>${descriptor[state.period]} · reproduções</p></div>
+    <div class="chart-readout" aria-live="polite">${initial ? `${esc(initial.title)}<br><strong>${plural(initial.value,"reprodução","reproduções")}</strong>` : "0 reproduções"}</div></div>
+    <div class="chart" aria-label="Gráfico de reproduções">${selectedBars.map((b,i)=>`<button type="button" data-act="bar" data-v="${i}" class="chart-bar ${i===top ? "active" : ""}" aria-pressed="${i===top}" aria-label="${esc(b.title)}, ${plural(b.value,"reprodução","reproduções")}"><span class="chart-track"><span class="chart-fill" style="height:${b.value ? Math.round(b.value/max*100) : 0}%"></span></span><span class="chart-label">${b.label}</span></button>`).join("")}</div></div>`;
 }
 function insight(glyph, color, value, description) {
   return `<article class="insight"><span class="tile-icon ${color}">${icon(glyph)}</span><strong>${esc(value)}</strong><p>${esc(description)}</p></article>`;
@@ -384,13 +385,13 @@ function insights(m) {
 function home() {
   const top = model.artists[0];
   const time = duration(model.ms,true);
-  const headline = model.total ? `${esc(time)} <span>de música</span>` : `Gire seu <span>histórico</span>`;
+  const headline = model.total ? (model.unknown ? `${count.format(model.total)} <span>reproduções</span>` : `${esc(time)} <span>de música</span>`) : `Gire seu <span>histórico</span>`;
   const sub = top ? `${top.name} lidera suas escutas neste período.` : "Importe suas reproduções ou escolha outro período para explorar.";
   return welcome("Seu diário musical","Suas escutas ao longo do tempo.") +
     `<section class="hero"><div class="hero-copy"><span class="eyebrow">${esc(spanLabel())}</span><h2 class="hero-title">${headline}</h2><p>${esc(sub)}</p>
       ${model.total ? button("Ver meu recap","spark","memory:recap","primary small","recap") : button("Importar histórico","upload","pick","primary small")}
     </div></section>` +
-    periodBar() + metrics(model) +
+    periodBar() + metrics(model) + (model.unknown ? `<p class="studio-method">${plural(model.unknown,"escuta sem duração informada","escutas sem duração informada")}. Contadas nas reproduções; minutos não inventados.</p>` : "") +
     `<div class="home-shortcuts">
       <button type="button" class="home-link" data-act="memory:open">${icon("calendar")} <span><strong>Cápsula do Tempo</strong><small>Memórias do seu histórico</small></span>${icon("right")}</button>
       <button type="button" class="home-link" data-act="tab" data-v="games">${icon("game")} <span><strong>Desafios e jogos</strong><small>Ganhe XP com suas escutas</small></span>${icon("right")}</button>
@@ -513,7 +514,7 @@ function library() {
     </section>
     ${native ? `<section class="panel library-card"><h2>Sincronização automática</h2>
       <p>Conecte o Spotify ao ListenBrainz uma vez e informe abaixo seu usuário MusicBrainz. O Giro consulta o histórico público escolhido ao abrir e a cada cinco minutos enquanto estiver visível. Nenhuma permissão de notificações é solicitada.</p>
-      <p>O histórico do ListenBrainz é público. As reproduções novas contam nos rankings, mas não incluem minutos efetivamente ouvidos; os minutos conhecidos continuam vindo dos arquivos.</p>
+      <p>O histórico do ListenBrainz é público. Todas as escutas válidas do perfil vinculado entram nos rankings. O tempo ouvido é contado somente quando informado. A consulta direta do Spotify não alimenta o histórico.</p>
       ${button("Conectar Spotify no ListenBrainz","link","open","secondary small","listenbrainz")}
       ${lb.user ? `<p>Usuário: ${esc(lb.user)} · ${lb.last ? "Última sincronização: "+esc(new Date(lb.last).toLocaleString("pt-BR")) : "Ainda não sincronizado"}</p>
         <div class="actions">${button(lbBusy?"Sincronizando…":"Sincronizar agora","refresh","lbSync","green","",lbBusy)}${button("Desconectar",null,"lbDisconnect","secondary small","",lbBusy)}</div>`
@@ -786,7 +787,7 @@ async function action(name, v) {
       const bar=selectedBars[Number(v)];
       if (!bar) return;
       const chartReadout=$(".chart-readout");
-      chartReadout.innerHTML=`${esc(bar.title)}<br><strong>${duration(bar.value,true)}</strong>`;
+      chartReadout.innerHTML=`${esc(bar.title)}<br><strong>${plural(bar.value,"reprodução","reproduções")}</strong>`;
       for (const button of document.querySelectorAll(".chart-bar")) {
         const active=button.dataset.v===v;
         button.classList.toggle("active",active);
