@@ -1,10 +1,17 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
-    package="fm.giro.diario" android:versionCode="5" android:versionName="3.0.2">
+    package="fm.giro.diario" android:versionCode="6" android:versionName="3.0.3-local-preview">
     <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="34" />
     <uses-permission android:name="android.permission.INTERNET"/>
     <queries><package android:name="com.spotify.music"/></queries>
     <application android:label="Giro" android:icon="@drawable/ic_giro" android:roundIcon="@drawable/ic_giro"
         android:theme="@style/AppTheme" android:allowBackup="false" android:usesCleartextTraffic="false">
+        <service android:name=".LocalListening" android:label="Giro — escutas locais"
+            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.service.notification.NotificationListenerService"/>
+            </intent-filter>
+        </service>
         <activity android:name=".MainActivity" android:exported="true"
             android:configChanges="orientation|screenLayout|screenSize|keyboardHidden"
             android:windowSoftInputMode="adjustResize">
