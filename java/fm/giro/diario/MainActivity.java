@@ -178,6 +178,7 @@ public final class MainActivity extends Activity {
                     case "nvidiaStatus": execute(chatNetwork, id, () -> nvidia.status()); break;
                     case "nvidiaConfigure": execute(chatNetwork, id, () -> nvidia.configure(data)); break;
                     case "nvidiaRemove": execute(chatNetwork, id, () -> nvidia.remove()); break;
+                    case "nvidiaTest": execute(chatNetwork, id, () -> nvidia.test(data)); break;
                     case "nvidiaComplete": execute(chatNetwork, id, () -> nvidia.complete(data)); break;
                     case "suggestGenres": execute(catalogExecutor, id, () -> suggestGenres(data.getString("artist"))); break;
                     case "artistCatalog": execute(catalogExecutor, id, () -> catalog.artist(data.getString("artist"),
@@ -398,7 +399,7 @@ public final class MainActivity extends Activity {
         switch (target) {
             case "export": url = "https://www.spotify.com/account/privacy/"; break;
             case "dashboard": url = "https://developer.spotify.com/dashboard"; break;
-            case "nvidia": url = "https://build.nvidia.com/nvidia/nemotron-3.5-bolt-e4b"; break;
+            case "nvidia": url = "https://build.nvidia.com/nvidia/nemotron-3.5-lightning-30b-a3b"; break;
             case "policy": url = "https://developer.spotify.com/policy"; break;
             default:
                 Uri external = Uri.parse(target);

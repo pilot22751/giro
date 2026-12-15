@@ -29,12 +29,39 @@ async function openNvidiaSettings() {
     <label class="field">Chave de API da NVIDIA<input type="password" name="key" maxlength="256" autocomplete="off" spellcheck="false" autocapitalize="off"
       placeholder="${profile.configured?"Chave salva · Cole outra para substituir":"nvapi-…"}"></label>
     <label class="field">Modelo NVIDIA<input name="model" maxlength="160" value="${esc(profile.model)}" spellcheck="false" autocapitalize="off"></label>
+    ${button("Usar modelo recomendado",null,"chat:nvidiaRecommended","quiet small")}
     <label class="check-line"><input name="enabled" type="checkbox" ${profile.enabled?"checked":""}> Usar NVIDIA nas respostas do Chat</label>
     <div class="actions">
       <button type="submit" class="button primary small">Salvar</button>
+      ${button("Testar conexão","check","chat:nvidiaTest","secondary small")}
       ${button("Obter chave na NVIDIA","link","open","secondary small","nvidia")}
       ${profile.configured ? button("Remover chave",null,"chat:nvidiaRemove","danger small") : ""}
-    </div></form>`);
+    </div><p class="nvidia-test-status" role="status"></p></form>`);
+}
+
+async function testNvidiaSettings(form) {
+  if (!native || nvidiaSettingsBusy || !form) return;
+  nvidiaSettingsBusy=true;
+  const controls=[...form.querySelectorAll("button")];
+  for (const control of controls) control.disabled=true;
+  const status=form.querySelector(".nvidia-test-status");
+  const fields=new FormData(form);
+  status.textContent="Testando a conexão com a NVIDIA…";
+  try {
+    const result=await call("nvidiaTest",{key:fields.get("key").trim(),model:fields.get("model").trim()});
+    status.textContent=`Conexão verificada com ${result.model}.`;
+  } catch (error) {
+    status.textContent=error.message;
+  } finally {
+    for (const control of controls) control.disabled=false;
+    nvidiaSettingsBusy=false;
+  }
+}
+
+function setRecommendedNvidiaModel(form) {
+  if (!form || !nvidiaSettings?.recommendedModel) return;
+  form.elements.namedItem("model").value=nvidiaSettings.recommendedModel;
+  form.querySelector(".nvidia-test-status").textContent="";
 }
 
 async function saveNvidiaSettings(form,remove=false) {

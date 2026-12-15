@@ -160,6 +160,8 @@
 .chat-compose .button {width:45px;height:42px;padding:0}
 .check-line {display:flex;gap:6px;align-items:flex-start;color:var(--sub);font-size:.86rem}
 .nvidia-form .actions {margin-top:12px}
+.nvidia-form .button.quiet {color:var(--accent);padding-left:0;margin-bottom:6px}
+.nvidia-test-status:not(:empty) {margin-top:9px;font-size:.84rem;overflow-wrap:anywhere}
 @media(max-width:750px) {
   .bottom-nav {font-size:.59rem}
   .bottom-nav span {width:33px}

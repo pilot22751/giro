@@ -7,22 +7,17 @@ import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
 
-import java.io.ByteArrayOutputStream;
 import java.io.IOException;
-import java.io.InputStream;
-import java.io.OutputStream;
-import java.net.HttpURLConnection;
-import java.net.SocketTimeoutException;
-import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
 import javax.crypto.Cipher;
 import javax.crypto.spec.GCMParameterSpec;
 
 final class NvidiaChat {
-    private static final String ENDPOINT = "https://integrate.api.nvidia.com/v1/chat/completions";
     private static final String KEY_ALIAS = "giro-nvidia-chat";
-    private static final String DEFAULT_MODEL = "nvidia/nemotron-3.5-bolt-e4b";
+    private static final String PREVIOUS_DEFAULT = "nvidia/nemotron-3.5-bolt-e4b";
+    private static final String DEFAULT_MODEL = "nvidia/nemotron-3.5-lightning-30b-a3b";
+    private static final String FALLBACK_MODEL = "google/gemma-3-12b-it";
     private static final String PLAN_PROMPT =
         "Você interpreta perguntas sobre o histórico musical pessoal para o Giro. Retorne apenas um objeto JSON " +
         "com metric, period, basis, kind, terms, year, month, dates e limit. O aplicativo fará as contas. " +
@@ -43,34 +38,36 @@ final class NvidiaChat {
         "Nenhuma playlist pode ser criada ou alterada por você.";
 
     private final SharedPreferences prefs;
+    private String workingModel;
+    private boolean streaming;
 
     NvidiaChat(Context context) {
         prefs = context.getSharedPreferences("nvidia_chat", Context.MODE_PRIVATE);
+        if (!prefs.getBoolean("default_model_updated", false)) {
+            SharedPreferences.Editor migration = prefs.edit().putBoolean("default_model_updated", true);
+            if (PREVIOUS_DEFAULT.equals(prefs.getString("model", ""))) migration.putString("model", DEFAULT_MODEL);
+            migration.apply();
+        }
     }
 
     JSONObject status() throws JSONException {
         boolean configured = prefs.contains("key");
         return new JSONObject().put("configured", configured)
             .put("enabled", configured && prefs.getBoolean("enabled", false))
-            .put("model", prefs.getString("model", DEFAULT_MODEL));
+            .put("model", prefs.getString("model", DEFAULT_MODEL))
+            .put("recommendedModel", DEFAULT_MODEL);
     }
 
     JSONObject configure(JSONObject settings) throws Exception {
         String key = settings.optString("key").trim();
-        String model = settings.optString("model").trim();
-        if (model.isEmpty()) model = DEFAULT_MODEL;
-        if (!model.matches("[A-Za-z0-9][A-Za-z0-9_.-]{0,63}/[A-Za-z0-9][A-Za-z0-9_.-]{0,95}")) {
-            throw new IllegalArgumentException("Informe o ID do modelo como fornecedor/modelo.");
-        }
+        String model = validatedModel(settings.optString("model"));
         boolean enabled = settings.optBoolean("enabled", false);
         if (enabled && key.isEmpty() && !prefs.contains("key")) {
             throw new IllegalArgumentException("Cole a chave da NVIDIA para ativar o chat online.");
         }
         SharedPreferences.Editor editor = prefs.edit().putString("model", model).putBoolean("enabled", enabled);
         if (!key.isEmpty()) {
-            if (!key.matches("[A-Za-z0-9_-]{16,256}")) {
-                throw new IllegalArgumentException("Cole apenas a chave de API da NVIDIA.");
-            }
+            validateKey(key);
             Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
             cipher.init(Cipher.ENCRYPT_MODE, Spotify.key(KEY_ALIAS));
             byte[] iv = cipher.getIV();
@@ -80,19 +77,51 @@ final class NvidiaChat {
             editor.putString("key", Base64.encodeToString(data, Base64.NO_WRAP));
         }
         editor.apply();
+        workingModel = null;
+        streaming = false;
         return status();
     }
 
     JSONObject remove() throws JSONException {
         prefs.edit().remove("key").putBoolean("enabled", false).apply();
+        workingModel = null;
+        streaming = false;
         return status();
     }
 
     String complete(JSONObject input) throws Exception {
         JSONObject current = status();
         if (!current.getBoolean("enabled")) throw new IOException("O chat online está desativado.");
-        String body = requestBody(current.getString("model"), input).toString();
-        return answer(request(secret(), body));
+        String model = workingModel == null ? current.getString("model") : workingModel;
+        Completion result = completeWith(secret(), model, input, streaming, NvidiaApi::complete);
+        workingModel = result.model;
+        streaming = result.streaming;
+        return result.text;
+    }
+
+    JSONObject test(JSONObject settings) throws Exception {
+        String key = settings.optString("key").trim();
+        if (key.isEmpty()) {
+            if (!prefs.contains("key")) throw new IllegalArgumentException("Cole a chave da NVIDIA para testar a conexão.");
+            key = secret();
+        } else validateKey(key);
+        String model = validatedModel(settings.optString("model"));
+        JSONObject prompt = new JSONObject().put("stage", "test").put("question", "Responda apenas OK.");
+        Completion result = completeWith(key, model, prompt, false, NvidiaApi::complete);
+        return new JSONObject().put("model", result.model);
+    }
+
+    private static String validatedModel(String value) {
+        String model = value.trim();
+        if (model.isEmpty()) return DEFAULT_MODEL;
+        if (!model.matches("[A-Za-z0-9][A-Za-z0-9_.-]{0,63}/[A-Za-z0-9][A-Za-z0-9_.-]{0,95}")) {
+            throw new IllegalArgumentException("Informe o ID do modelo como fornecedor/modelo.");
+        }
+        return model;
+    }
+
+    private static void validateKey(String key) {
+        if (!key.matches("[A-Za-z0-9_-]{16,256}")) throw new IllegalArgumentException("Cole apenas a chave de API da NVIDIA.");
     }
 
     private String secret() throws IOException {
@@ -106,12 +135,47 @@ final class NvidiaChat {
         }
     }
 
-    static JSONObject requestBody(String model, JSONObject input) throws JSONException {
+    interface Transport {
+        String complete(String token, JSONObject request) throws Exception;
+    }
+
+    static final class Completion {
+        final String model;
+        final String text;
+        final boolean streaming;
+
+        Completion(String model, String text, boolean streaming) {
+            this.model = model;
+            this.text = text;
+            this.streaming = streaming;
+        }
+    }
+
+    static Completion completeWith(String token, String model, JSONObject input, boolean streaming, Transport transport) throws Exception {
+        try {
+            return completeModel(token, model, input, streaming, transport);
+        } catch (NvidiaApi.Rejection error) {
+            if (!DEFAULT_MODEL.equals(model) || !error.canUseOtherModel()) throw error;
+            return completeModel(token, FALLBACK_MODEL, input, false, transport);
+        }
+    }
+
+    private static Completion completeModel(String token, String model, JSONObject input, boolean streaming, Transport transport) throws Exception {
+        try {
+            return new Completion(model, transport.complete(token, requestBody(model, input, streaming)), streaming);
+        } catch (NvidiaApi.Rejection error) {
+            if (streaming || !error.canRetryWithStreaming()) throw error;
+            return new Completion(model, transport.complete(token, requestBody(model, input, true)), true);
+        }
+    }
+
+    static JSONObject requestBody(String model, JSONObject input, boolean streaming) throws JSONException {
         String question = input.optString("question").trim();
         if (question.isEmpty() || question.length() > 450) {
             throw new IllegalArgumentException("Escreva uma pergunta de até 450 caracteres.");
         }
         boolean plan = "plan".equals(input.optString("stage"));
+        boolean test = "test".equals(input.optString("stage"));
         JSONObject content = new JSONObject().put("pergunta", question);
         copyText(input, content, "date", "data_local", 30);
         copyText(input, content, "previous", "conversa_anterior", 1200);
@@ -119,12 +183,11 @@ final class NvidiaChat {
             copyText(input, content, "facts", "resultado_calculado", 3200);
             copyText(input, content, "period", "periodo_calculado", 140);
         }
-        JSONArray messages = new JSONArray()
-            .put(new JSONObject().put("role", "system").put("content", plan ? PLAN_PROMPT : REPLY_PROMPT))
-            .put(new JSONObject().put("role", "user").put("content", content.toString()));
-        JSONObject payload = new JSONObject().put("model", model).put("messages", messages).put("stream", false)
-            .put("temperature", plan ? 0.1 : 0.35).put("max_tokens", plan ? 360 : 700);
-        if (DEFAULT_MODEL.equals(model)) {
+        String prompt = test ? question : (plan ? PLAN_PROMPT : REPLY_PROMPT) + "\n\nDados da consulta:\n" + content;
+        JSONArray messages = new JSONArray().put(new JSONObject().put("role", "user").put("content", prompt));
+        JSONObject payload = new JSONObject().put("model", model).put("messages", messages).put("stream", streaming)
+            .put("max_tokens", test ? 128 : plan ? 512 : 1000);
+        if (!streaming && DEFAULT_MODEL.equals(model)) {
             payload.put("chat_template_kwargs", new JSONObject().put("enable_thinking", false));
         }
         return payload;
@@ -135,60 +198,4 @@ final class NvidiaChat {
         if (!text.isEmpty()) output.put(label, text.substring(0, Math.min(text.length(), max)));
     }
 
-    private static JSONObject request(String token, String body) throws Exception {
-        HttpURLConnection connection = (HttpURLConnection) new URL(ENDPOINT).openConnection();
-        try {
-            byte[] payload = body.getBytes(StandardCharsets.UTF_8);
-            connection.setInstanceFollowRedirects(false);
-            connection.setConnectTimeout(9000);
-            connection.setReadTimeout(22000);
-            connection.setRequestMethod("POST");
-            connection.setDoOutput(true);
-            connection.setFixedLengthStreamingMode(payload.length);
-            connection.setRequestProperty("Accept", "application/json");
-            connection.setRequestProperty("Content-Type", "application/json; charset=utf-8");
-            connection.setRequestProperty("Authorization", "Bearer " + token);
-            try (OutputStream output = connection.getOutputStream()) { output.write(payload); }
-            int status = connection.getResponseCode();
-            if (status < 200 || status >= 300) throw statusError(status);
-            try (InputStream input = connection.getInputStream(); ByteArrayOutputStream result = new ByteArrayOutputStream()) {
-                byte[] buffer = new byte[8192];
-                int size;
-                while ((size = input.read(buffer)) != -1) {
-                    if (result.size() + size > 256_000) throw new IOException("A resposta da NVIDIA excedeu o limite esperado.");
-                    result.write(buffer, 0, size);
-                }
-                return new JSONObject(new String(result.toByteArray(), StandardCharsets.UTF_8));
-            }
-        } catch (SocketTimeoutException error) {
-            throw new IOException("A NVIDIA demorou para responder.");
-        } catch (JSONException error) {
-            throw new IOException("A NVIDIA retornou uma resposta em formato inesperado.");
-        } finally {
-            connection.disconnect();
-        }
-    }
-
-    private static IOException statusError(int code) {
-        switch (code) {
-            case 401: return new IOException("A NVIDIA não aceitou a chave de API.");
-            case 402: return new IOException("Confira os créditos da sua conta NVIDIA.");
-            case 403: return new IOException("Sua chave NVIDIA não tem acesso a esse modelo.");
-            case 404: return new IOException("Confira o ID do modelo no catálogo da NVIDIA.");
-            case 429: return new IOException("A NVIDIA limitou os pedidos. Tente de novo em instantes.");
-            default: return new IOException("A NVIDIA não conseguiu processar o pedido (HTTP " + code + ").");
-        }
-    }
-
-    static String answer(JSONObject response) throws IOException {
-        JSONArray choices = response.optJSONArray("choices");
-        JSONObject choice = choices == null ? null : choices.optJSONObject(0);
-        JSONObject message = choice == null ? null : choice.optJSONObject("message");
-        Object content = message == null ? null : message.opt("content");
-        if (content instanceof String) {
-            String text = ((String) content).replaceAll("(?is)<think>.*?</think>", "").trim();
-            if (!text.isEmpty()) return text.substring(0, Math.min(text.length(), 5000));
-        }
-        throw new IOException("O modelo NVIDIA não devolveu uma resposta em texto.");
-    }
 }

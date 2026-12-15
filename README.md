@@ -2,7 +2,7 @@
 
 Diário musical para Android. Importe seu histórico do Spotify e revisite artistas, faixas, álbuns e gêneros por dia, semana, mês ou ano.
 
-[Baixar Giro 3.0.1 para Android](https://github.com/pilot22751/giro/raw/refs/tags/v3.0.1/downloads/Giro.apk)
+[Baixar Giro 3.0.2 para Android](https://github.com/pilot22751/giro/raw/refs/tags/v3.0.2/downloads/Giro.apk)
 
 ## O que tem no Giro
 
@@ -24,7 +24,7 @@ A aba **Biblioteca → Spotify** oferece consulta de escutas recentes com um Cli
 
 No **Chat**, experimente “qual porcentagem dos meus streams foi de Beyoncé?” ou “como The Beatles subiu entre as semanas?”. Para comparar rankings de duas semanas específicas, informe duas datas com dia, mês e ano.
 
-Para usar um modelo online no Android, abra **Chat → NVIDIA**, cole uma chave de API e marque **Usar NVIDIA nas respostas do Chat**. O modelo padrão é `nvidia/nemotron-3.5-bolt-e4b`. O app envia a pergunta, um trecho da conversa online e o resultado resumido usado na resposta. A chave fica criptografada no aparelho. [Obter chave de API no NVIDIA Build](https://build.nvidia.com/nvidia/nemotron-3.5-bolt-e4b)
+Para usar um modelo online no Android, abra **Chat → NVIDIA**, cole uma chave de API e marque **Usar NVIDIA nas respostas do Chat**. O modelo recomendado é `nvidia/nemotron-3.5-lightning-30b-a3b`. Atualizações do modelo padrão mantêm a chave já salva. **Testar conexão** faz uma consulta curta sem usar os dados do seu histórico. Em uma conversa online, o app envia a pergunta, um trecho da conversa e o resultado resumido usado na resposta. A chave fica criptografada no aparelho. [Obter chave de API no NVIDIA Build](https://build.nvidia.com/nvidia/nemotron-3.5-lightning-30b-a3b)
 
 ## Como os números são calculados
 

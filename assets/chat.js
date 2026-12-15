@@ -425,6 +425,8 @@ async function sendChat(question) {
 async function chatAction(action,value) {
   if (action==="prompt") await sendChat(value);
   else if (action==="nvidiaSettings") await openNvidiaSettings();
+  else if (action==="nvidiaRecommended") setRecommendedNvidiaModel($("#nvidia-form"));
+  else if (action==="nvidiaTest") await testNvidiaSettings($("#nvidia-form"));
   else if (action==="nvidiaRemove") await saveNvidiaSettings($("#nvidia-form"),true);
   else if (action==="clear" && !chatBusy) {
     chatLog.length=0;
