@@ -329,7 +329,7 @@ function entityScreen() {
     studioPanel("Reproduções individuais","Do registro mais recente ao mais antigo.",
       `<div class="table-wrap"><table class="studio-table"><thead><tr><th>Data</th><th>Faixa</th><th>Tempo ouvido</th><th>Finalização</th></tr></thead><tbody>
       ${selected.slice(0,view.limit).map(row=>`<tr><td>${shortDate.format(row[0])} · ${clock.format(row[0])}</td>
-        <td>${kind!=="tracks"?trackButton(row,true):esc(row[2])}</td><td>${row[9]==="listenbrainz_unknown_duration" && row[1]===0 ? "Não informado" : duration(row[1],true)}</td><td>${esc(endReason(row))}</td></tr>`).join("")}
+        <td>${kind!=="tracks"?trackButton(row,true):esc(row[2])}</td><td>${row[8]==="listenbrainz_unknown_duration" && row[1]===0 ? "Não informado" : duration(row[1],true)}</td><td>${esc(endReason(row))}</td></tr>`).join("")}
       </tbody></table></div>${selected.length>view.limit ? button("Mostrar mais","right","studio:entityMore","secondary small") : ""}`);
 }
 
