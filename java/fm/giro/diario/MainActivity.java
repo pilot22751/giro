@@ -47,6 +47,8 @@ public final class MainActivity extends Activity {
     private WebView web;
     private History history;
     private Spotify spotify;
+    private ListenBrainz listenBrainz;
+    private final ExecutorService lbNetwork = Executors.newSingleThreadExecutor();
     private NvidiaChat nvidia;
     private ServerSocket authSocket;
     private Catalog catalog;
@@ -55,6 +57,7 @@ public final class MainActivity extends Activity {
         super.onCreate(savedState);
         history = new History(this);
         spotify = new Spotify(this);
+        listenBrainz = new ListenBrainz(this, history);
         catalog = new Catalog(this);
         nvidia = new NvidiaChat(this);
         getSharedPreferences("openai", MODE_PRIVATE).edit().remove("key").apply();
@@ -153,6 +156,7 @@ public final class MainActivity extends Activity {
         closeAuthorization();
         disk.shutdown();
         network.shutdown();
+        lbNetwork.shutdown();
         catalogExecutor.shutdownNow();
         chatNetwork.shutdownNow();
         if (web != null) web.destroy();
@@ -173,6 +177,10 @@ public final class MainActivity extends Activity {
                         return true;
                     }); break;
                     case "clear": execute(disk, id, () -> { history.clear(); return true; }); break;
+                    case "lbStatus": execute(lbNetwork, id, () -> listenBrainz.status()); break;
+                    case "lbConnect": execute(lbNetwork, id, () -> listenBrainz.connect(data.optString("user"))); break;
+                    case "lbSync": execute(lbNetwork, id, () -> listenBrainz.sync()); break;
+                    case "lbDisconnect": execute(lbNetwork, id, () -> { listenBrainz.disconnect(); return listenBrainz.status(); }); break;
                     case "spotifyStatus": execute(network, id, () -> spotify.status()); break;
                     case "recent": execute(network, id, () -> spotify.recent()); break;
                     case "nvidiaStatus": execute(chatNetwork, id, () -> nvidia.status()); break;
@@ -397,6 +405,7 @@ public final class MainActivity extends Activity {
     private void openDestination(String target) throws Exception {
         String url;
         switch (target) {
+            case "listenbrainz": url = "https://listenbrainz.org/settings/music-services/"; break;
             case "export": url = "https://www.spotify.com/account/privacy/"; break;
             case "dashboard": url = "https://developer.spotify.com/dashboard"; break;
             case "nvidia": url = "https://build.nvidia.com/nvidia/nemotron-3.5-lightning-30b-a3b"; break;
