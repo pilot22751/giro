@@ -34,15 +34,16 @@ final class ListenBrainz {
     private JSONArray fetch(String user, long before, int count) throws Exception {
         String url = "https://api.listenbrainz.org/1/user/" + Spotify.encode(user).replace("+", "%20")
             + "/listens?count=" + count + (before > 0 ? "&max_ts=" + before : "");
-        JSONObject response = Spotify.request(url, null, null, "Giro/3.0.4 (https://github.com/pilot22751/giro)");
+        JSONObject response = Spotify.request(url, null, null, "Giro/3.0.5 (https://github.com/pilot22751/giro)");
         return response.getJSONObject("payload").getJSONArray("listens");
     }
     JSONObject sync() throws Exception {
         String user = prefs.getString("user", "");
         if (user.isEmpty()) throw new IOException("Conecte o ListenBrainz primeiro.");
-        long previous = prefs.getLong("cursor", 0);
-        long cutoff = previous > 0 ? previous - OVERLAP : System.currentTimeMillis()/1000 - 7*86400L;
+        long previous = prefs.getLong("cursor_v2", 0);
+        long cutoff = previous > 0 ? previous - OVERLAP : System.currentTimeMillis()/1000 - 30*86400L;
         long before = 0, newest = previous;
+        int received = 0, eligible = 0;
         History.Result total = new History.Result();
         boolean complete = false;
         for (int page = 0; page < 30; page++) {
@@ -58,17 +59,22 @@ final class ListenBrainz {
                 newest = Math.max(newest, ts);
                 oldest = Math.min(oldest, ts);
                 if (ts < cutoff) continue;
+                received++;
                 JSONObject meta = row.optJSONObject("track_metadata");
                 if (meta == null) continue;
                 JSONObject extra = meta.optJSONObject("additional_info");
-                if (extra == null) continue;
+                if (extra == null) extra = new JSONObject();
                 String id = extra.optString("spotify_id", extra.optString("origin_url", ""));
                 String service = extra.optString("music_service", "").toLowerCase(java.util.Locale.ROOT);
-                if (!service.equals("spotify.com") && !service.equals("spotify") &&
-                    !id.startsWith("https://open.spotify.com/track/") && !id.startsWith("spotify:track:")) continue;
-                String uri = id.replace("https://open.spotify.com/track/", "spotify:track:").split("[?#]", 2)[0];
+                // Import the user-selected ListenBrainz diary even if source metadata is absent.
+                if (meta.optString("track_name").trim().isEmpty() || meta.optString("artist_name").trim().isEmpty()) continue;
+                eligible++;
+                String uri = id.replace("http://open.spotify.com/track/", "spotify:track:").replace("https://open.spotify.com/track/", "spotify:track:").split("[?#]", 2)[0];
                 if (!uri.matches("spotify:track:[A-Za-z0-9]{22}")) uri = "";
-                batch.put(new JSONObject().put("ts", ts*1000L).put("title", meta.optString("track_name"))
+                long played = extra.optLong("duration_played_ms", -1);
+                if (played < 0 && extra.has("duration_played")) played = extra.optLong("duration_played", -1)*1000L;
+                if (played < 0 || played > 86400000L) played = -1;
+                batch.put(new JSONObject().put("played", played).put("ts", ts*1000L).put("title", meta.optString("track_name"))
                     .put("artist", meta.optString("artist_name")).put("album", meta.optString("release_name"))
                     .put("uri", uri));
             }
@@ -79,7 +85,7 @@ final class ListenBrainz {
             before = oldest;
         }
         if (!complete) throw new IOException("Sincronização parcial: tente novamente; histórico muito grande.");
-        prefs.edit().putLong("cursor", newest).putLong("last", System.currentTimeMillis()).apply();
-        return total.json();
+        prefs.edit().putLong("cursor_v2", newest).putLong("last", System.currentTimeMillis()).apply();
+        return total.json().put("received", received).put("eligible", eligible).put("latest", newest*1000L);
     }
 }
