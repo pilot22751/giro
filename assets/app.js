@@ -207,7 +207,7 @@ function makeModel(data) {
   const hours = Array(24).fill(0);
   const dates = new Set();
   let ms = 0;
-  let tagged = 0;
+  let tagged = 0, live = 0, estimated = 0, unknown = 0;
   function bump(kind, id, name, sub, entry) {
     let group = groups[kind].get(id);
     if (!group) {
@@ -221,6 +221,9 @@ function makeModel(data) {
   for (const row of data) {
     const [at,elapsed,track,artist,album,,genre] = row;
     ms += elapsed;
+    if (row[9]===1) live++;
+    if (row[10]===1) estimated++;
+    if (row[10]===2) unknown++;
     const date = new Date(at);
     dates.add(inputDate(date));
     hours[date.getHours()]++;
@@ -236,7 +239,7 @@ function makeModel(data) {
     list[name] = [...groups[name].values()].sort((a,b) => b.count-a.count || b.ms-a.ms || a.name.localeCompare(b.name,"pt-BR"));
   }
   const hour = hours.indexOf(Math.max(...hours));
-  return {...list, ms, tagged, hour, dates:dates.size, total:data.length};
+  return {...list, ms, tagged, live, estimated, unknown, hour, dates:dates.size, total:data.length};
 }
 
 function barsFor(data) {
@@ -302,7 +305,7 @@ function periodBar() {
       ${iconButton("Período anterior","left","shift","-1")}
       <button type="button" class="date-button" aria-label="Escolher data. ${esc(spanLabel())}" data-act="date">${icon("calendar")}${esc(spanLabel(true))}</button>
       ${iconButton("Próximo período","right","shift","1",+spanFor(state.period,state.at)[0]>=+spanFor(state.period,now())[0])}
-    </div>`}</div>`;
+    </div>`}</div>` + listenNote(model);
 }
 function cover(label, type, row, extra="") {
   return artworkElement(label,type,row,extra);
@@ -322,7 +325,7 @@ function loading(text="Carregando histórico…") {
 function trackButton(row, details=false) {
   const i = listActions.push({type:"track",row})-1;
   const [, ,title,artist,album,uri] = row;
-  const subtitle = [artist,details ? album : ""].filter(Boolean).join(" · ");
+  const subtitle = [artist,row[9]===1 ? "ListenBrainz" : "",details ? album : ""].filter(Boolean).join(" · ");
   return `<button type="button" class="history-row" data-act="row" data-v="${i}">${cover(title,"tracks",row)}<span class="rank-title"><strong>${esc(title)}</strong><small>${esc(subtitle)}</small></span><span class="rank-value">${clock.format(row[0])}${uri ? icon("right") : ""}</span></button>`;
 }
 function rankList(items, kind, dateMode=false) {
@@ -481,17 +484,20 @@ function library() {
       <details class="details-block"><summary>Quais dados importar</summary><p>Na privacidade da conta Spotify, solicite o histórico estendido. Quando o ZIP chegar, importe-o aqui. Para combinar datas de várias exportações, selecione todos os arquivos. O Giro reconhece reproduções repetidas entre importações.</p>
       <p>O histórico importado fica no dispositivo. Os gêneros podem ser preenchidos em <strong>Explorar → Artistas</strong>.</p></details>
     </section>
-    <section class="panel library-card"><span class="tile-icon green">${icon("spotify")}</span><h2>Spotify</h2>
-      <p>Autorize a consulta direta às suas reproduções recentes. As estatísticas e os recaps são calculados com os arquivos que você importa.</p>
+    ${listenPanel()}
+    <section class="panel library-card spotify-query"><span class="tile-icon green">${icon("spotify")}</span><h2>Spotify</h2>
+      <p>Consulta opcional das últimas 50 faixas pela API do Spotify. Para atualizar o histórico e os gráficos automaticamente, conecte o ListenBrainz no Android.</p>
       ${recent}
     </section>
   </div>${nowPlaying}
-  <section class="section panel"><div class="panel-head"><div><h2>Dados locais</h2><p>${info.total ? plural(info.total,"reprodução importada","reproduções importadas") : isDemo() ? "A biblioteca está exibindo dados fictícios." : "Nenhuma reprodução importada."}</p></div></div>
+  <section class="section panel"><div class="panel-head"><div><h2>Dados locais</h2><p>${info.total ? plural(info.total,"reprodução salva","reproduções salvas") : isDemo() ? "A biblioteca está exibindo dados fictícios." : "Nenhuma reprodução importada."}</p></div></div>
+    ${info.live&&!listenStatus.user?listenTotals():""}${listenNote(info)}
     <div class="actions">
       ${info.total ? button("Apagar histórico",null,"clearDialog","danger small") : button(isDemo()?"Ocultar exemplo":"Ativar exemplo",null,"demo","secondary small")}
     </div></section>
     <section class="panel section"><div class="panel-head"><div><h2>Imagens do catálogo</h2><p>Busca retratos e capas usando só os nomes das músicas, artistas e álbuns exibidos.</p></div></div>
-    ${button(artworkEnabled()?"Pausar busca de imagens":"Buscar imagens online","refresh","artworkSwitch","secondary small")}</section>`;
+    <div class="actions">${button(artworkEnabled()?"Pausar busca de imagens":"Buscar imagens online","refresh","artworkSwitch","secondary small")}
+    ${native?button("Chaves dos catálogos",null,"artworkKeys","secondary small"):""}</div></section>`;
 }
 
 function render() {
@@ -547,7 +553,7 @@ function chooseTab(tab) {
   state.limit=30;
   state.query="";
   refresh(false);
-  if (tab==="library" && native) updateSpotify(recentRows===null);
+  if (tab==="library" && native) { updateSpotify(recentRows===null); checkListenNow(); }
 
 }
 function changeDate(date) {
@@ -781,13 +787,18 @@ async function action(name, v) {
     case "open": await openDestination(v);break;
     case "catalogLink":
       if (native) await call("open",{target:v});
-      else if (/^https:\/\/(commons\.wikimedia\.org|musicbrainz\.org|creativecommons\.org)\//.test(v)) window.open(v,"_blank","noopener,noreferrer");
+      else if (/^https:\/\/(commons\.wikimedia\.org|musicbrainz\.org|creativecommons\.org|www\.theaudiodb\.com)\//.test(v)) window.open(v,"_blank","noopener,noreferrer");
       break;
     case "artworkSwitch":
       localStorage.setItem("giro-artwork",artworkEnabled()?"off":"on");
+      resetMissingArtwork();
       render();
       break;
+    case "artworkKeys":await openArtworkKeys();break;
     case "copy": await call("copyRedirect");toast("Endereço copiado.");break;
+    case "listen:sync": await syncListens(true);break;
+    case "listen:all": await syncListens(true,"",true);break;
+    case "listen:disconnect": await disconnectListen();break;
     case "recent": await fetchRecent();break;
     case "cancelSpotify":
       await call("cancelSpotify");spotifyPending=false;render();break;
@@ -796,10 +807,10 @@ async function action(name, v) {
     case "demo":
       state.demo=!state.demo;localStorage.setItem("giro-demo",state.demo?"on":"off");revision++;await refresh();break;
     case "clearDialog":
-      modal("Apagar histórico local?",'<p class="dialog-copy">As reproduções importadas e os gêneros salvos serão apagados deste dispositivo.</p>',
+      modal("Apagar histórico local?",'<p class="dialog-copy">As reproduções e os gêneros salvos serão apagados deste dispositivo. A sincronização com o ListenBrainz será desativada.</p>',
         button("Cancelar",null,"close","secondary small")+button("Apagar",null,"clear","danger small"));break;
     case "clear":
-      if (native) await call("clear");
+      if (native) { await call("clear");resetListen(); }
       else browserRows=[];
       await readInfo();
       dialog.close();
@@ -823,6 +834,7 @@ document.addEventListener("click",event=>{
   action(button.dataset.act,button.dataset.v||"").catch(error=>toast(error.message));
 });
 document.addEventListener("input",event=>{
+  if (event.target.form?.id==="listen-form") listenDraft=event.target.value;
   if (event.target.id!=="search") return;
   state.query=event.target.value;
   state.limit=30;
@@ -831,6 +843,18 @@ document.addEventListener("input",event=>{
   hydrateArtwork();
 });
 document.addEventListener("submit",async event=>{
+  if (event.target.id==="listen-form") {
+    event.preventDefault();
+    const user=new FormData(event.target).get("user").trim();
+    if (user) await syncListens(true,user);
+    else toast("Informe o nome de usuário do ListenBrainz.");
+    return;
+  }
+  if (event.target.id==="catalog-keys-form") {
+    event.preventDefault();
+    await saveArtworkKeys(event.target);
+    return;
+  }
   if (event.target.id==="chat-compose") {
     event.preventDefault();
     await sendChat(new FormData(event.target).get("question"));
@@ -881,4 +905,5 @@ window.giroBack=()=>{
     }
   } catch(error) { toast(error.message); }
   await refresh();
+  startListen();
 })();

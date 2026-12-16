@@ -42,8 +42,11 @@ public final class MainActivity extends Activity {
     private static final int FILE_PICKER = 71;
     private final ExecutorService disk = Executors.newSingleThreadExecutor();
     private final ExecutorService catalogExecutor = Executors.newSingleThreadExecutor();
+    private final ExecutorService artworkExecutor = Executors.newFixedThreadPool(3);
     private final ExecutorService network = Executors.newSingleThreadExecutor();
     private final ExecutorService chatNetwork = Executors.newSingleThreadExecutor();
+    private final ExecutorService listenNetwork = Executors.newSingleThreadExecutor();
+    private ListenBrainz listenBrainz;
     private WebView web;
     private History history;
     private Spotify spotify;
@@ -54,6 +57,7 @@ public final class MainActivity extends Activity {
     @Override public void onCreate(Bundle savedState) {
         super.onCreate(savedState);
         history = new History(this);
+        listenBrainz = new ListenBrainz(this, history);
         spotify = new Spotify(this);
         catalog = new Catalog(this);
         nvidia = new NvidiaChat(this);
@@ -149,11 +153,23 @@ public final class MainActivity extends Activity {
         });
     }
 
+    @Override protected void onResume() {
+        super.onResume();
+        javascript("window.listenVisibility && window.listenVisibility(true)");
+    }
+
+    @Override protected void onPause() {
+        javascript("window.listenVisibility && window.listenVisibility(false)");
+        super.onPause();
+    }
+
     @Override protected void onDestroy() {
         closeAuthorization();
         disk.shutdown();
+        listenNetwork.shutdownNow();
         network.shutdown();
         catalogExecutor.shutdownNow();
+        artworkExecutor.shutdownNow();
         chatNetwork.shutdownNow();
         if (web != null) web.destroy();
         super.onDestroy();
@@ -172,7 +188,16 @@ public final class MainActivity extends Activity {
                         history.setGenre(data.getString("artist"), data.getString("genre"), true);
                         return true;
                     }); break;
-                    case "clear": execute(disk, id, () -> { history.clear(); return true; }); break;
+                    case "clear": execute(listenNetwork, id, () -> {
+                        listenBrainz.disconnect();
+                        disk.submit(history::clear).get();
+                        return true;
+                    }); break;
+                    case "listenBrainzStatus": execute(listenNetwork, id, listenBrainz::status); break;
+                    case "listenBrainzConnect": execute(listenNetwork, id, () -> listenBrainz.sync(data.getString("user"), true)); break;
+                    case "listenBrainzSync": execute(listenNetwork, id, () -> listenBrainz.sync(null, data.optBoolean("manual"), data.optBoolean("all"))); break;
+                    case "listenBrainzNow": execute(listenNetwork, id, listenBrainz::playingNow); break;
+                    case "listenBrainzDisconnect": execute(listenNetwork, id, listenBrainz::disconnect); break;
                     case "spotifyStatus": execute(network, id, () -> spotify.status()); break;
                     case "recent": execute(network, id, () -> spotify.recent()); break;
                     case "nvidiaStatus": execute(chatNetwork, id, () -> nvidia.status()); break;
@@ -183,8 +208,10 @@ public final class MainActivity extends Activity {
                     case "suggestGenres": execute(catalogExecutor, id, () -> suggestGenres(data.getString("artist"))); break;
                     case "artistCatalog": execute(catalogExecutor, id, () -> catalog.artist(data.getString("artist"),
                         data.optString("title"), data.optString("album"))); break;
-                    case "artwork": execute(catalogExecutor, id, () -> catalog.artwork(data.getString("kind"),
-                        data.getString("artist"), data.optString("title"), data.optString("album"), data.optBoolean("retry"))); break;
+                    case "artwork": execute(artworkExecutor, id, () -> catalog.artwork(data.getString("kind"),
+                        data.getString("artist"), data.optString("title"), data.optString("album"), data.optBoolean("retry"), data.optBoolean("cachedOnly"))); break;
+                    case "catalogKeysStatus": execute(catalogExecutor, id, () -> catalog.keyStatus()); break;
+                    case "catalogKeysSave": execute(catalogExecutor, id, () -> catalog.setKeys(data)); break;
                     case "shareText": runOnUiThread(() -> {
                         try {
                             String text = data.optString("text").trim();
@@ -397,6 +424,7 @@ public final class MainActivity extends Activity {
     private void openDestination(String target) throws Exception {
         String url;
         switch (target) {
+            case "listenbrainz": url = "https://listenbrainz.org/settings/music-services/"; break;
             case "export": url = "https://www.spotify.com/account/privacy/"; break;
             case "dashboard": url = "https://developer.spotify.com/dashboard"; break;
             case "nvidia": url = "https://build.nvidia.com/nvidia/nemotron-3.5-lightning-30b-a3b"; break;
@@ -405,7 +433,10 @@ public final class MainActivity extends Activity {
                 Uri external = Uri.parse(target);
                 String host = external.getHost();
                 if ("https".equals(external.getScheme()) && external.getUserInfo() == null &&
-                    ("commons.wikimedia.org".equals(host) || "musicbrainz.org".equals(host) || "creativecommons.org".equals(host))) {
+                    (external.getPort() == -1 || external.getPort() == 443) && ("commons.wikimedia.org".equals(host)
+                    || "musicbrainz.org".equals(host) || "creativecommons.org".equals(host)
+                    || "www.theaudiodb.com".equals(host) || "www.deezer.com".equals(host)
+                    || "fanart.tv".equals(host) || "www.last.fm".equals(host))) {
                     startActivity(new Intent(Intent.ACTION_VIEW, external));
                     return;
                 }

@@ -19,6 +19,10 @@ As fotos de exemplo vêm do Wikimedia Commons. As cópias incluídas foram redim
 
 O Giro consulta [MusicBrainz](https://musicbrainz.org/), [Wikidata](https://www.wikidata.org/) e [Wikimedia Commons](https://commons.wikimedia.org/) para identificar artistas, edições e retratos. Os créditos e as licenças dos retratos adicionais aparecem nas páginas dos itens. As capas são obtidas do [Cover Art Archive](https://musicbrainz.org/doc/Cover_Art_Archive/API) e vinculadas à edição de origem. Os direitos das capas pertencem aos respectivos titulares.
 
+O APK também consulta [TheAudioDB](https://www.theaudiodb.com/free_music_api) e [Deezer](https://developers.deezer.com/api). Com as respectivas chaves, consulta [Fanart.tv](https://fanart.tv/get-an-api-key/) e [Last.fm](https://www.last.fm/api). A [API de busca do iTunes](https://performance-partners.apple.com/search-api) fornece metadados para identificar álbuns. As imagens são carregadas de outros catálogos. Os retratos e capas obtidos durante o uso pertencem a seus respectivos titulares.
+
+A sincronização de escutas usa a [API pública do ListenBrainz](https://listenbrainz.readthedocs.io/en/latest/users/api/core.html), mantido pela MetaBrainz Foundation.
+
 ## Tipografia
 
 Manrope é distribuída sob a [SIL Open Font License](assets/fonts/OFL-Manrope.txt).

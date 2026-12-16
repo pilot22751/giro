@@ -21,7 +21,7 @@ import java.util.Set;
 import java.util.Locale;
 
 final class Catalog {
-    private static final String AGENT = "GiroMusical/3.0 (https://github.com/pilot22751/giro)";
+    static final String AGENT = "GiroMusical/3.1 (https://github.com/pilot22751/giro)";
     private static final String MB = "https://musicbrainz.org/ws/2/";
     private static final String CAA = "https://coverartarchive.org/";
     private static final String COMMONS = "https://commons.wikimedia.org/w/api.php";
@@ -30,11 +30,21 @@ final class Catalog {
     private static final long DAY = 86_400_000L;
     private static final int IMAGE_LIMIT = 3_000_000;
     private final File folder;
+    private final CatalogKeys keys;
+    private final ArtworkSources sources;
+    private final Object[][] artworkLocks = new Object[3][16];
     private long nextMusicBrainz;
 
     Catalog(Context context) {
         folder = new File(context.getCacheDir(), "music-catalog");
+        keys = new CatalogKeys(context);
+        sources = new ArtworkSources(keys);
+        for (Object[] locks : artworkLocks) for (int i = 0; i < locks.length; i++) locks[i] = new Object();
     }
+
+    JSONObject keyStatus() throws Exception { return keys.status(); }
+
+    synchronized JSONObject setKeys(JSONObject values) throws Exception { return keys.configure(values); }
 
     JSONObject artist(String artist) throws Exception {
         return artist(artist, "", "");
@@ -73,7 +83,10 @@ final class Catalog {
             JSONObject recording = recording(track, artist, album);
             id = recording.optString("artistId");
         }
-        if (id.isEmpty()) return save(missKey, result);
+        if (id.isEmpty()) {
+            if (wikidataPortrait(result, artist, cacheKey)) return save(cacheKey, result);
+            return save(missKey, result);
+        }
         if (!id.matches("[a-f0-9-]{36}")) return result;
         result.put("catalog", "https://musicbrainz.org/artist/" + id);
         JSONObject profile;
@@ -195,58 +208,145 @@ final class Catalog {
     }
 
 
-    JSONObject artwork(String kind, String artist, String title, String album, boolean retry) throws Exception {
+    JSONObject artwork(String kind, String artist, String title, String album, boolean retry, boolean cachedOnly) throws Exception {
         requireTerm(artist);
+        if ("track".equals(kind) && !album.trim().isEmpty()) return artwork("album", artist, title, album, retry, cachedOnly);
+        final int type;
+        final String label;
+        final String previous;
         switch (kind) {
-            case "artist": {
-                JSONObject profile;
-                try {
-                    profile = artist(artist, title, album);
-                } catch (IOException unavailable) {
-                    if (album.trim().isEmpty()) throw unavailable;
-                    profile = new JSONObject().put("retryImage",true);
-                }
-                if (profile.has("photo") || album.trim().isEmpty()) return profile;
-                JSONObject fallback = albumArtwork(artist, album, retry);
-                if (!fallback.has("photo")) return profile;
-                return new JSONObject(fallback.toString()).put("illustrates", "album");
-            }
-            case "album": return albumArtwork(artist, album, retry);
-            case "track": {
-                if (!album.trim().isEmpty()) return albumArtwork(artist, album, retry);
-                requireTerm(title);
-                String key = digest("track-art-v3/" + History.normalize(artist) + "/" + History.normalize(title));
-                JSONObject saved = artHit(key,retry);
-                if (saved != null) return saved;
-                JSONObject result = new JSONObject();
-                JSONObject track = recording(title, artist, "");
-                JSONArray editions = track.optJSONArray("editions");
-                for (int i=0; editions != null && i<Math.min(editions.length(),3); i++) {
-                    if (addCover(result, "release", editions.optString(i), key)) break;
-                }
-                if (result.has("photo")) result.put("edition","catalog");
-                return save(key, result);
-            }
+            case "artist": type = 0; label = ""; previous = "artist-v3/"; break;
+            case "album": type = 1; label = album; previous = "album-art-v3/"; break;
+            case "track": type = 2; label = title; previous = "track-art-v3/"; break;
             default: throw new IllegalArgumentException("Categoria de imagem desconhecida.");
+        }
+        if (type != 0) requireTerm(label);
+        String term = History.normalize(artist) + (type == 0 ? "" : "/" + History.normalize(label));
+        String key = digest("art-v4/" + kind + "/" + term);
+        Object[] locks = artworkLocks[type];
+        synchronized (locks[Math.floorMod(key.hashCode(), locks.length)]) {
+            JSONObject prior = read(digest(previous + term));
+            if (prior != null && prior.has("photo")) return prior;
+            JSONObject saved = read(key);
+            int generation = keys.generation();
+            if (saved != null) {
+                boolean portraitOrCover = saved.has("photo") && !"album".equals(saved.optString("illustrates"));
+                boolean current = !retry && saved.optInt("providerGeneration", -1) == generation;
+                if (portraitOrCover || current || cachedOnly) return saved;
+            }
+            if (cachedOnly) return new JSONObject();
+            JSONObject result = new JSONObject();
+            if (type == 0) findArtistArtwork(result, artist, title, album, key, retry);
+            else if (type == 1) findAlbumArtwork(result, artist, album, key);
+            else findTrackArtwork(result, artist, title, key, retry);
+            return save(key, result.put("providerGeneration", generation));
         }
     }
 
-    private JSONObject albumArtwork(String artist, String album, boolean retry) throws Exception {
-        requireTerm(album);
-        String key = digest("album-art-v3/" + History.normalize(artist) + "/" + History.normalize(album));
-        JSONObject saved = artHit(key,retry);
-        if (saved != null) return saved;
-        JSONObject result = new JSONObject().put("edition","album");
+    private void findArtistArtwork(JSONObject result, String artist, String title, String album, String key, boolean retry) throws Exception {
+        ArtworkSources.Entry audio = lookup(result, () -> sources.audioArtist(artist, title, album));
+        String artistId = audio == null ? "" : audio.artistId;
+        if (!artistId.isEmpty()) result.put("catalog", "https://musicbrainz.org/artist/" + artistId);
+        if (useArtwork(result, audio, key)) return;
+        if (useArtwork(result, lookup(result, () -> sources.fanartArtist(artistId)), key)) return;
+        if (useArtwork(result, lookup(result, () -> sources.deezerArtist(artist)), key)) return;
+        if (useArtwork(result, lookup(result, () -> sources.lastFmArtist(artist, artistId)), key)) return;
+
+        JSONObject profile = lookup(result, () -> artist(artist, title, album));
+        if (profile != null) {
+            merge(result, profile);
+            if (result.has("photo")) return;
+            String link = profile.optString("catalog");
+            String resolved = link.substring(link.lastIndexOf('/') + 1);
+            if (!resolved.equals(artistId) && useArtwork(result, lookup(result, () -> sources.fanartArtist(resolved)), key)) return;
+        }
+        if (!result.has("photo")) lookup(result, () -> wikidataPortrait(result, artist, key));
+        if (!result.has("photo") && !album.trim().isEmpty() && album.length() <= 260) {
+            JSONObject cover = artwork("album", artist, title, album, retry, false);
+            if (cover.has("photo")) {
+                String catalog = result.optString("catalog");
+                merge(result, cover);
+                if (!catalog.isEmpty()) result.put("catalog", catalog);
+                result.put("illustrates", "album").remove("edition");
+            }
+        }
+    }
+
+    private void findAlbumArtwork(JSONObject result, String artist, String album, String key) throws Exception {
+        result.put("edition", "album");
+        ArtworkSources.Entry audio = lookup(result, () -> sources.audioAlbum(artist, album));
+        if (useArtwork(result, audio, key)) return;
+        if (audio != null && !audio.albumId.isEmpty()) {
+            if (Boolean.TRUE.equals(lookup(result, () -> addCover(result, "release-group", audio.albumId, key)))) return;
+            if (useArtwork(result, lookup(result, () -> sources.fanartAlbum(audio.albumId)), key)) return;
+        }
+        lookup(result, () -> { musicBrainzCover(result, artist, album, key); return null; });
+        if (result.has("photo")) return;
+        if (useArtwork(result, lookup(result, () -> sources.fanartAlbum(result.optString("releaseGroupId"))), key)) return;
+        if (useArtwork(result, lookup(result, () -> sources.deezerRelease(artist, album, "")), key)) return;
+        if (useArtwork(result, lookup(result, () -> sources.lastFmAlbum(artist, album)), key)) return;
+        lookup(result, () -> { wikidataCover(result, artist, album, key); return null; });
+    }
+
+    private void findTrackArtwork(JSONObject result, String artist, String title, String key, boolean retry) throws Exception {
+        result.put("edition", "catalog");
+        ArtworkSources.Entry audio = lookup(result, () -> sources.audioTrack(artist, title));
+        if (useArtwork(result, audio, key)) return;
+        if (audio != null) {
+            if (Boolean.TRUE.equals(lookup(result, () -> addCover(result, "release-group", audio.albumId, key)))) return;
+            if (useArtwork(result, lookup(result, () -> sources.fanartAlbum(audio.albumId)), key)) return;
+            if (copyAlbumArtwork(result, artist, title, audio.album, retry)) return;
+        }
+        if (useArtwork(result, lookup(result, () -> sources.deezerRelease(artist, "", title)), key)) return;
+        JSONObject track = lookup(result, () -> recording(title, artist, ""));
+        JSONArray editions = track == null ? null : track.optJSONArray("editions");
+        for (int i = 0; editions != null && i < Math.min(editions.length(), 3); i++) {
+            String id = editions.optString(i);
+            if (Boolean.TRUE.equals(lookup(result, () -> addCover(result, "release", id, key)))) return;
+        }
+        String name = lookup(result, () -> sources.itunesTrackAlbum(artist, title));
+        if (name != null && (audio == null || !same(audio.album, name))) copyAlbumArtwork(result, artist, title, name, retry);
+    }
+
+    private boolean copyAlbumArtwork(JSONObject result, String artist, String title, String album, boolean retry) throws Exception {
+        if (album.isEmpty() || album.length() > 260) return false;
+        JSONObject cover = artwork("album", artist, title, album, retry, false);
+        if (!cover.has("photo")) return false;
+        merge(result, cover);
+        result.put("edition", "catalog");
+        return true;
+    }
+
+    private boolean useArtwork(JSONObject result, ArtworkSources.Entry image, String key) throws Exception {
+        if (image == null || image.url.isEmpty()) return false;
         try {
-            musicBrainzCover(result,artist,album,key);
-        } catch (IOException unavailable) {
-            result.put("retryImage",true);
+            File target = new File(folder, key + ".jpg");
+            folder.mkdirs();
+            String url = image.url.startsWith("http://") ? "https://" + image.url.substring(7) : image.url;
+            downloadPortrait(url, target);
+            result.put("photo", "__portraits/" + target.getName()).put("provider", image.provider).put("source", image.source);
+            return true;
+        } catch (IOException error) {
+            result.put("retryImage", true);
+            return false;
         }
-        if (!result.has("photo")) {
-            try { wikidataCover(result,artist,album,key); }
-            catch (IOException unavailable) { result.put("retryImage",true); }
+    }
+
+    private static void merge(JSONObject target, JSONObject source) throws Exception {
+        for (Iterator<String> fields = source.keys(); fields.hasNext();) {
+            String key = fields.next();
+            target.put(key, source.get(key));
         }
-        return save(key,result);
+    }
+
+    private interface Lookup<T> { T get() throws Exception; }
+
+    private static <T> T lookup(JSONObject result, Lookup<T> source) throws Exception {
+        try { return source.get(); }
+        catch (IOException | org.json.JSONException unavailable) {
+            result.put("retryImage", true);
+            return null;
+        }
     }
 
     private void musicBrainzCover(JSONObject result, String artist, String album, String key) throws Exception {
@@ -260,6 +360,7 @@ final class Catalog {
             String id = group.optString("id");
             if (!validId(id)) continue;
             matches++;
+            if (!result.has("releaseGroupId")) result.put("releaseGroupId", id);
             if (addCover(result, "release-group", id, key)) return;
             // CAA can contain individual editions even when the group has no representative cover.
             JSONArray releases = group.optJSONArray("releases");
@@ -355,12 +456,6 @@ final class Catalog {
         return false;
     }
 
-    private JSONObject artHit(String key, boolean retry) {
-        JSONObject saved = read(key);
-        if (retry && saved != null && !saved.has("photo")) return null;
-        return saved;
-    }
-
     private boolean addCover(JSONObject result, String kind, String id, String key) throws Exception {
         if (!validId(id)) return false;
         File target = new File(folder,key+".jpg");
@@ -382,9 +477,13 @@ final class Catalog {
     }
 
     JSONObject mb(String path) throws Exception {
-        long wait = nextMusicBrainz - android.os.SystemClock.elapsedRealtime();
+        long wait;
+        synchronized (this) {
+            long now = android.os.SystemClock.elapsedRealtime();
+            wait = Math.max(0, nextMusicBrainz - now);
+            nextMusicBrainz = now + wait + 1150;
+        }
         if (wait > 0) Thread.sleep(wait);
-        nextMusicBrainz = android.os.SystemClock.elapsedRealtime() + 1150;
         return Spotify.request(MB + path, null, null, AGENT);
     }
 
@@ -425,7 +524,11 @@ final class Catalog {
         return "https".equals(image.getProtocol()) && image.getUserInfo() == null
             && (image.getPort() == -1 || image.getPort() == 443)
             && (host.equals("upload.wikimedia.org") || host.equals("coverartarchive.org")
-                || host.equals("archive.org") || host.endsWith(".archive.org"));
+                || host.equals("archive.org") || host.endsWith(".archive.org")
+                || host.equals("www.theaudiodb.com") || host.equals("theaudiodb.com") || host.equals("r2.theaudiodb.com")
+                || host.equals("assets.fanart.tv") || host.equals("static.fanart.tv")
+                || host.endsWith(".dzcdn.net") || host.equals("api.deezer.com")
+                || host.equals("lastfm.freetls.fastly.net") || host.equals("lastfm-img2.akamaized.net") || host.equals("userserve-ak.last.fm"));
     }
 
     private static byte[] imageBytes(String location) throws IOException {
@@ -475,15 +578,16 @@ final class Catalog {
         while (Math.max(size.outWidth,size.outHeight) / sample.inSampleSize > 1100) sample.inSampleSize *= 2;
         Bitmap bitmap = BitmapFactory.decodeByteArray(bytes,0,bytes.length,sample);
         if (bitmap == null) throw new IOException("Não foi possível abrir a imagem.");
-        File temp = new File(target.getPath()+".tmp");
-        try (FileOutputStream out = new FileOutputStream(temp)) {
-            if (!bitmap.compress(Bitmap.CompressFormat.JPEG, 87, out)) throw new IOException("Falha ao gravar a foto.");
+        File temp = null;
+        try {
+            temp = File.createTempFile("art-", ".tmp", target.getParentFile());
+            try (FileOutputStream out = new FileOutputStream(temp)) {
+                if (!bitmap.compress(Bitmap.CompressFormat.JPEG, 87, out)) throw new IOException("Falha ao gravar a foto.");
+            }
+            if (!temp.renameTo(target)) throw new IOException("Falha ao armazenar a foto.");
         } finally {
             bitmap.recycle();
-        }
-        if (!temp.renameTo(target)) {
-            temp.delete();
-            throw new IOException("Falha ao armazenar a foto.");
+            if (temp != null) temp.delete();
         }
     }
 
@@ -512,11 +616,15 @@ final class Catalog {
     private JSONObject save(String name, JSONObject value) throws Exception {
         folder.mkdirs();
         File target = new File(folder,name+".json");
-        File temporary = new File(folder,name+".part");
-        try (FileOutputStream out = new FileOutputStream(temporary)) {
-            out.write(value.toString().getBytes(StandardCharsets.UTF_8));
+        File temporary = File.createTempFile("catalog-", ".part", folder);
+        try {
+            try (FileOutputStream out = new FileOutputStream(temporary)) {
+                out.write(value.toString().getBytes(StandardCharsets.UTF_8));
+            }
+            temporary.renameTo(target);
+        } finally {
+            temporary.delete();
         }
-        if (!temporary.renameTo(target)) temporary.delete();
         return value;
     }
 
@@ -551,7 +659,7 @@ final class Catalog {
         return text.substring(0,Math.min(text.length(),420));
     }
 
-    private static boolean validId(String value) {
+    static boolean validId(String value) {
         return value.matches("[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}");
     }
 
@@ -584,8 +692,9 @@ final class Catalog {
         return false;
     }
 
-    private static boolean same(String a, String b) {
-        return catalogName(a).equals(catalogName(b));
+    static boolean same(String a, String b) {
+        String name = catalogName(a);
+        return !name.isEmpty() && name.equals(catalogName(b));
     }
 
     private static String catalogName(String value) {

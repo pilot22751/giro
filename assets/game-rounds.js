@@ -31,7 +31,7 @@ async function coverQuestions(albums,stillStarting) {
     questions.push({album,art,options,answer:options.indexOf(album)});
   }
   await Promise.all(known.slice(0,8).map(candidate=>add(candidate)));
-  if (questions.length<3 && native && artworkEnabled() && stillStarting()) {
+  if (questions.length<3 && artworkEnabled() && stillStarting()) {
     const missing=candidates.filter(candidate=>!known.includes(candidate)).slice(0,6);
     let listening=true;
     await new Promise(resolve=>{

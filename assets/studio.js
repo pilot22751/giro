@@ -59,7 +59,7 @@ function openEntityFromRow(row) {
 }
 
 async function resolveEntityMetadata(view, retry=false) {
-  if (!native || !view || !artworkEnabled()) return;
+  if (!view || (!native && !artworkEnabled())) return;
   const {kind,item}=view;
   const art=artRequest(kind,item.name,item.entry);
   const changed=requestArt(art,retry);
@@ -67,6 +67,7 @@ async function resolveEntityMetadata(view, retry=false) {
   const id=GiroAnalytics.norm(artist);
   const metadata=artistCatalog.get(id);
   const redraw=()=>{if (entityView()===view && !dialog.open) render();};
+  if (!native || !artworkEnabled()) { await changed;redraw();return; }
   if (kind==="artists" && (!metadata || retry || metadata.pending)) {
     const request=metadata?.pending || call("artistCatalog",{artist,title:item.entry[2],album:item.entry[4]});
     artistCatalog.set(id,{pending:request});
@@ -241,7 +242,7 @@ function insightCards(stats,data) {
   const day=stats.busiestDay;
   const artist=data.artists[0];
   const tracks=data.tracks.length;
-  const average=stats.count ? stats.ms/stats.count : 0;
+  const average=stats.count>data.unknown ? stats.ms/(stats.count-data.unknown) : 0;
   return studioPanel("Cartões de descoberta","Destaques calculados sobre o recorte atual.",
     `<div class="discovery-grid">
     ${insight("calendar","",day ? fullDay.format(day.at) : "—",day ? duration(day.ms,true)+" no seu dia mais ouvido":"Nenhum dia ativo")}
@@ -289,7 +290,7 @@ function entityScreen() {
   const genres=[...new Set([...(data.genres.map(g=>g.name)),...(profile.genres || [])])];
   const toolbar=`<div class="entity-toolbar"><div class="chips">${chip("Histórico todo","studio:entityRange","all",view.range==="all")}
     ${state.period!=="all" ? chip(capital(spanLabel()),"studio:entityRange","period",view.range==="period") : ""}</div>
-     ${native && artworkEnabled() && !descriptor.photo && !descriptor.pending ? button("Buscar imagem","refresh","studio:catalog","secondary small") : ""}</div>`;
+     ${artworkEnabled() && (!artUrl(descriptor.photo) || descriptor.illustrates==="album") && !descriptor.pending ? button("Buscar imagem","refresh","studio:catalog","secondary small") : ""}</div>`;
   if (!selected.length) return header+toolbar+studioPanel("Sem escutas nesse recorte","Use o histórico todo para explorar.",empty("Sem reproduções","Escolha o histórico todo."));
   const details=`<div class="studio-kpis">
     ${metricTile("Reproduções",count.format(stats.count),index>=0?"#"+(index+1)+" no seu ranking":"","accent")}
@@ -303,7 +304,7 @@ function entityScreen() {
     ${insight("repeat","amber","Maior sequência",plural(stats.streak,"dia seguido","dias seguidos"))}
     ${kind==="tracks" && recording.release ? insight("spark","","Lançamento no catálogo",recording.release.split("-").reverse().join("/")) : ""}
     ${kind==="tracks" && recording.length ? insight("music","green","Duração da gravação",duration(recording.length,true)) : ""}
-    ${kind==="tracks" ? insight("time","","Duração média da sua escuta",duration(stats.ms/stats.count,true)) : ""}
+    ${kind==="tracks" ? insight("time","","Duração média da sua escuta",data.unknown===stats.count?"—":duration(stats.ms/(stats.count-data.unknown),true)) : ""}
     ${gap!==null && originalFirst!==null ? insight("spark","amber",gap===0?"Você ouviu no lançamento":plural(gap,"dia depois do lançamento","dias depois do lançamento"),"Com base na sua primeira escuta salva e na data do MusicBrainz.") : ""}
     </div>`;
   const topTracks=kind!=="tracks" ? studioPanel(kind==="albums"?"Faixas do álbum":"Faixas mais ouvidas","Toque para abrir a página da faixa.",rankedTable(data.tracks,"tracks",data.total,"count",12)) : "";
@@ -318,7 +319,7 @@ function entityScreen() {
       const id=listActions.push({type:"group",kind:"artists",item:{id:key(related.name),name:related.name,entry:related.row}})-1;
       return `<button type="button" class="similar-card" data-act="row" data-v="${id}">${cover(related.name,"artists",related.row)}<strong>${esc(related.name)}</strong><small>${plural(related.together,"dia em comum","dias em comum")}</small></button>`;
     }).join("")}</div>`) : "";
-  return header+toolbar+details+studioPanel("Sua história",view.range==="all"?"Em todo o histórico importado":spanLabel(),facts+
+  return header+toolbar+listenNote(data)+details+studioPanel("Sua história",view.range==="all"?"Em todo o histórico":spanLabel(),facts+
     (genres.length ? `<div class="studio-genres">${genres.slice(0,12).map(g=>`<span>${esc(g)}</span>`).join("")}</div>`:""))+
     topTracks+topAlbums+
     studioPanel("Ritmo de escuta","Compare os minutos e o número de reproduções por horário.",
@@ -327,9 +328,9 @@ function entityScreen() {
     (stats.months.length>1 ? studioPanel("Evolução mensal","Até os últimos 18 meses com escutas.",seriesChart(stats.months.slice(-18))) : "")+
     styleGroups(stats)+related+moreMusic+
     studioPanel("Reproduções individuais","Do registro mais recente ao mais antigo.",
-      `<div class="table-wrap"><table class="studio-table"><thead><tr><th>Data</th><th>Faixa</th><th>Tempo ouvido</th><th>Finalização</th></tr></thead><tbody>
+      `<div class="table-wrap"><table class="studio-table"><thead><tr><th>Data</th><th>Faixa</th><th>Tempo ouvido</th><th>Finalização</th><th>Origem</th></tr></thead><tbody>
       ${selected.slice(0,view.limit).map(row=>`<tr><td>${shortDate.format(row[0])} · ${clock.format(row[0])}</td>
-        <td>${kind!=="tracks"?trackButton(row,true):esc(row[2])}</td><td>${duration(row[1],true)}</td><td>${esc(endReason(row))}</td></tr>`).join("")}
+        <td>${kind!=="tracks"?trackButton(row,true):esc(row[2])}</td><td>${row[10]===2?"Sem duração":(row[10]===1?"≈ ":"")+duration(row[1],true)}</td><td>${esc(endReason(row))}</td><td>${row[9]===1?"ListenBrainz":isDemo()?"Exemplo":"Arquivo"}</td></tr>`).join("")}
       </tbody></table></div>${selected.length>view.limit ? button("Mostrar mais","right","studio:entityMore","secondary small") : ""}`);
 }
 

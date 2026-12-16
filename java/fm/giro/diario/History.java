@@ -22,6 +22,7 @@ import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
+import java.util.List;
 import java.util.Locale;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipInputStream;
@@ -32,7 +33,7 @@ final class History extends SQLiteOpenHelper {
     private static final DateTimeFormatter LEGACY_TIME = DateTimeFormatter.ofPattern("uuuu-MM-dd HH:mm", Locale.ROOT);
 
     History(Context context) {
-        super(context, "giro-history.db", null, 2);
+        super(context, "giro-history.db", null, 3);
     }
 
     @Override public void onCreate(SQLiteDatabase db) {
@@ -43,6 +44,16 @@ final class History extends SQLiteOpenHelper {
         db.execSQL("CREATE INDEX plays_time ON plays(ts DESC, id DESC)");
         db.execSQL("CREATE INDEX plays_identity ON plays(name_key,artist_key,ts)");
         db.execSQL("CREATE TABLE genres (artist_key TEXT PRIMARY KEY, value TEXT NOT NULL)");
+        addLiveColumns(db);
+    }
+
+    private static void addLiveColumns(SQLiteDatabase db) {
+        // Existing exports stay authoritative. A matched listen keeps its ID on the ZIP row.
+        db.execSQL("ALTER TABLE plays ADD COLUMN source INTEGER NOT NULL DEFAULT 0");
+        db.execSQL("ALTER TABLE plays ADD COLUMN duration_kind INTEGER NOT NULL DEFAULT 0");
+        db.execSQL("ALTER TABLE plays ADD COLUMN listen_id TEXT NOT NULL DEFAULT ''");
+        db.execSQL("CREATE UNIQUE INDEX plays_listen ON plays(listen_id) WHERE listen_id<>''");
+        db.execSQL("CREATE INDEX plays_live ON plays(ts) WHERE source=1");
     }
 
     @Override public void onUpgrade(SQLiteDatabase db, int oldVersion, int newVersion) {
@@ -50,19 +61,23 @@ final class History extends SQLiteOpenHelper {
             db.execSQL("ALTER TABLE plays ADD COLUMN flags INTEGER NOT NULL DEFAULT 0");
             db.execSQL("ALTER TABLE plays ADD COLUMN reason TEXT NOT NULL DEFAULT ''");
         }
+        if (oldVersion < 3) addLiveColumns(db);
     }
 
     JSONObject info() throws Exception {
-        try (Cursor cursor = getReadableDatabase().rawQuery("SELECT COUNT(*), MIN(ts), MAX(ts) FROM plays", null)) {
+        try (Cursor cursor = getReadableDatabase().rawQuery("SELECT COUNT(*), MIN(ts), MAX(ts), " +
+            "SUM(source), SUM(duration_kind=1), SUM(duration_kind=2), MAX(CASE WHEN source=0 THEN ts END) FROM plays", null)) {
             cursor.moveToFirst();
             return new JSONObject().put("total", cursor.getLong(0))
-                .put("min", cursor.getLong(1)).put("max", cursor.getLong(2));
+                .put("min", cursor.getLong(1)).put("max", cursor.getLong(2))
+                .put("live", cursor.getLong(3)).put("estimated", cursor.getLong(4))
+                .put("unknown", cursor.getLong(5)).put("zipMax", cursor.getLong(6));
         }
     }
 
     JSONObject page(long from, long until, long beforeTime, long beforeId) throws Exception {
         JSONArray rows = new JSONArray();
-        String sql = "SELECT p.id, p.ts, p.ms, p.title, p.artist, p.album, p.uri, g.value, p.flags, p.reason " +
+        String sql = "SELECT p.id, p.ts, p.ms, p.title, p.artist, p.album, p.uri, g.value, p.flags, p.reason, p.source, p.duration_kind " +
             "FROM plays p LEFT JOIN genres g ON g.artist_key=p.artist_key " +
             "WHERE p.ts>=? AND p.ts<? AND (p.ts<? OR (p.ts=? AND p.id<?)) " +
             "ORDER BY p.ts DESC, p.id DESC LIMIT " + PAGE;
@@ -75,7 +90,8 @@ final class History extends SQLiteOpenHelper {
                 lastTime = cursor.getLong(1);
                 rows.put(new JSONArray().put(lastTime).put(cursor.getLong(2)).put(cursor.getString(3))
                     .put(cursor.getString(4)).put(cursor.getString(5)).put(cursor.getString(6))
-                    .put(cursor.isNull(7) ? "" : cursor.getString(7)).put(cursor.getInt(8)).put(cursor.getString(9)));
+                    .put(cursor.isNull(7) ? "" : cursor.getString(7)).put(cursor.getInt(8)).put(cursor.getString(9))
+                    .put(cursor.getInt(10)).put(cursor.getInt(11)));
             }
         }
         return new JSONObject().put("rows", rows).put("more", rows.length() == PAGE)
@@ -114,6 +130,7 @@ final class History extends SQLiteOpenHelper {
         int updated;
         int duplicate;
         int files;
+        long firstLive = Long.MAX_VALUE, lastLive;
 
         void append(Result other) {
             added += other.added;
@@ -133,6 +150,13 @@ final class History extends SQLiteOpenHelper {
         SQLiteDatabase db = getWritableDatabase();
         db.beginTransaction();
         try (BufferedInputStream buffered = new BufferedInputStream(stream)) {
+            // Avoid a second lookup per record for the years before live sync began.
+            try (Cursor c = db.rawQuery("SELECT MIN(ts),MAX(ts) FROM plays WHERE source=1", null)) {
+                if (c.moveToFirst() && !c.isNull(0)) {
+                    result.firstLive = c.getLong(0) - 60000;
+                    result.lastLive = c.getLong(1) + 60000;
+                }
+            }
             buffered.mark(4);
             boolean archive = buffered.read() == 'P' && buffered.read() == 'K';
             buffered.reset();
@@ -224,6 +248,88 @@ final class History extends SQLiteOpenHelper {
         return play;
     }
 
+    Result mergeListens(List<Play> listens) {
+        Result result = new Result();
+        if (listens.isEmpty()) return result;
+        SQLiteDatabase db = getWritableDatabase();
+        db.beginTransaction();
+        try {
+            for (Play play : listens) {
+                if (!play.valid() || play.listenId.isEmpty()) continue;
+                try (Cursor c = db.rawQuery("SELECT id,duration_kind,source FROM plays " +
+                        "WHERE listen_id<>'' AND listen_id=?", new String[]{play.listenId})) {
+                    if (c.moveToFirst()) {
+                        if (c.getInt(2) == 1 && c.getInt(1) > play.durationKind) {
+                            ContentValues better = new ContentValues();
+                            better.put("duration_kind", play.durationKind);
+                            better.put("ms", play.ms);
+                            db.update("plays", better, "id=?", new String[]{c.getString(0)});
+                            result.updated++;
+                        } else result.duplicate++;
+                        continue;
+                    }
+                }
+                Match zip = counterpart(db, play, false);
+                if (zip == null) {
+                    db.insertOrThrow("plays", null, values(play, true));
+                    result.added++;
+                } else {
+                    ContentValues link = new ContentValues();
+                    link.put("listen_id", play.listenId);
+                    if (zip.album.isEmpty() && !play.album.isEmpty()) link.put("album", play.album);
+                    if (zip.uri.isEmpty() && !play.uri.isEmpty()) link.put("uri", play.uri);
+                    db.update("plays", link, "id=?", new String[]{Long.toString(zip.id)});
+                    if (link.size() > 1) result.updated++;
+                    else result.duplicate++;
+                }
+            }
+            db.setTransactionSuccessful();
+        } finally {
+            db.endTransaction();
+        }
+        return result;
+    }
+
+    private static final class Match {
+        long id;
+        String album, uri, listenId;
+    }
+
+    // Spotify's played_at and extended history use end times. Only the old export
+    // rounds to minutes. Never use track length as a tolerance for consecutive plays.
+    private static Match counterpart(SQLiteDatabase db, Play play, boolean findLive) {
+        String source = findLive ? "source=1" : "source=0 AND listen_id=''";
+        String sql = "SELECT id,ts,uri,name_key,artist_key,precise,album,listen_id FROM plays WHERE " +
+            source + " AND ts BETWEEN ? AND ?";
+        String[] range = {Long.toString(play.ts - 60000), Long.toString(play.ts + 60000)};
+        long best = Long.MAX_VALUE;
+        Match match = null;
+        try (Cursor c = db.rawQuery(sql, range)) {
+            while (c.moveToNext()) {
+                String uri = c.getString(2);
+                boolean byId = !play.uri.isEmpty() && !uri.isEmpty();
+                if (byId ? !play.uri.equals(uri) :
+                    (!normalize(play.title).equals(c.getString(3)) || !normalize(play.artist).equals(c.getString(4)))) continue;
+                long time = c.getLong(1);
+                long distance = Math.abs(play.ts - time);
+                if (!play.precise || c.getInt(5) == 0) {
+                    if (time / 60000 != play.ts / 60000) continue;
+                    distance = 60000; // multiple candidates in a rounded minute are ambiguous
+                } else if (distance > (byId ? 12000 : 5000)) continue;
+                long score = distance + (byId ? 0 : 120000);
+                if (score > best) continue;
+                if (score == best) { match = null; continue; }
+                best = score;
+                match = new Match();
+                match.id = c.getLong(0);
+                match.uri = uri;
+                match.album = c.getString(6);
+                match.listenId = c.getString(7);
+            }
+        }
+        return match;
+    }
+
     private static void save(SQLiteDatabase db, Play play, Result result) {
         String nameKey = normalize(play.title);
         String artistKey = normalize(play.artist);
@@ -231,8 +337,8 @@ final class History extends SQLiteOpenHelper {
         String[] args = {nameKey, artistKey, Long.toString(minute), Long.toString(minute + 60000L)};
         long existingId = -1;
         boolean upgrade = false;
-        try (Cursor cursor = db.rawQuery("SELECT id,ts,ms,uri,album,precise,flags,reason FROM plays " +
-            "WHERE name_key=? AND artist_key=? AND ts>=? AND ts<? ORDER BY precise DESC,id", args)) {
+        try (Cursor cursor = db.rawQuery("SELECT id,ts,ms,uri,album,precise,flags,reason,listen_id FROM plays " +
+            "WHERE source=0 AND name_key=? AND artist_key=? AND ts>=? AND ts<? ORDER BY precise DESC,id", args)) {
             while (cursor.moveToNext()) {
                 boolean exact = cursor.getLong(1) == play.ts;
                 boolean sameDuration = cursor.getLong(2) == play.ms;
@@ -241,6 +347,7 @@ final class History extends SQLiteOpenHelper {
                 boolean compatibleUri = storedUri.isEmpty() || play.uri.isEmpty() || storedUri.equals(play.uri);
                 if (compatibleUri && sameDuration && (exact || storedPrecise != play.precise)) {
                     existingId = cursor.getLong(0);
+                    play.listenId = cursor.getString(8);
                     upgrade = (!storedPrecise && play.precise)
                         || (storedUri.isEmpty() && !play.uri.isEmpty())
                         || (cursor.getString(4).isEmpty() && !play.album.isEmpty())
@@ -267,18 +374,17 @@ final class History extends SQLiteOpenHelper {
             result.duplicate++;
             return;
         }
-        ContentValues values = new ContentValues();
-        values.put("ts", play.ts);
-        values.put("ms", play.ms);
-        values.put("title", play.title);
-        values.put("artist", play.artist);
-        values.put("name_key", nameKey);
-        values.put("artist_key", artistKey);
-        values.put("album", play.album);
-        values.put("uri", play.uri);
-        values.put("precise", play.precise ? 1 : 0);
-        values.put("flags", play.flags);
-        values.put("reason", play.reason);
+        if (play.listenId.isEmpty() && play.ts >= result.firstLive && play.ts <= result.lastLive) {
+            Match live = counterpart(db, play, true);
+            if (live != null) {
+                if (existingId == -1) existingId = live.id;
+                else db.delete("plays", "id=?", new String[]{Long.toString(live.id)});
+                play.listenId = live.listenId;
+                if (play.uri.isEmpty()) play.uri = live.uri;
+                if (play.album.isEmpty()) play.album = live.album;
+            }
+        }
+        ContentValues values = values(play, false);
         if (existingId == -1) {
             db.insertOrThrow("plays", null, values);
             result.added++;
@@ -286,6 +392,25 @@ final class History extends SQLiteOpenHelper {
             db.update("plays", values, "id=?", new String[]{Long.toString(existingId)});
             result.updated++;
         }
+    }
+
+    private static ContentValues values(Play play, boolean live) {
+        ContentValues values = new ContentValues();
+        values.put("ts", play.ts);
+        values.put("ms", play.ms);
+        values.put("title", play.title);
+        values.put("artist", play.artist);
+        values.put("name_key", normalize(play.title));
+        values.put("artist_key", normalize(play.artist));
+        values.put("album", play.album);
+        values.put("uri", play.uri);
+        values.put("precise", play.precise ? 1 : 0);
+        values.put("flags", play.flags);
+        values.put("reason", play.reason);
+        values.put("source", live ? 1 : 0);
+        values.put("duration_kind", play.durationKind);
+        values.put("listen_id", play.listenId);
+        return values;
     }
 
     static String normalize(String value) {
@@ -310,7 +435,9 @@ final class History extends SQLiteOpenHelper {
         return "";
     }
 
-    private static final class Play {
+    static final class Play {
+        String listenId = "";
+        int durationKind; // 0 measured, 1 catalog length estimate, 2 unavailable
         long ts = -1;
         long ms = -1;
         String title = "", artist = "", album = "", uri = "", genre = "", reason = "";

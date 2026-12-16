@@ -247,3 +247,21 @@ dialog::backdrop{background:#060a08c9;backdrop-filter:blur(6px)}
   .header-action .button.small{font-size:.76rem;padding:5px 8px}
 }
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.01ms!important;transition-duration:.01ms!important}}
+
+/* Histórico combinado */
+.listen-note{font-size:.84rem;margin:-3px 0 14px;color:var(--accent-text)}
+.listen-message:empty{display:none}
+.listen-message[role]{color:var(--accent-text);font-weight:700;margin:12px 0 0}
+.listen-message.failed{color:#ffbcac}
+.listen-account{display:flex;flex-direction:column;margin:10px 0 12px;overflow-wrap:anywhere}
+.listen-account strong{font-size:1.04rem}
+.listen-account small,.listen-totals small{color:var(--sub)}
+.listen-totals{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin-bottom:12px}
+.listen-totals div{background:var(--surface-raised);border-radius:12px;padding:10px 3px;display:grid;text-align:center}
+.listen-totals strong{font-size:clamp(.94rem,4vw,1.3rem);letter-spacing:-.04em;color:var(--accent)}
+.listen-totals small{font-size:.76rem}
+.listen-playing{display:flex;align-items:center;gap:10px;margin:12px 0;padding:12px;border:1px solid var(--outline-active);border-radius:14px}
+.listen-playing .eyebrow,.listen-playing p{margin:0}
+.listen-playing div{flex:1;min-width:0;overflow-wrap:anywhere}
+.library-grid .spotify-query{grid-column:1/-1}
+.spotify-query form{max-width:440px}

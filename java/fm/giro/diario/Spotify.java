@@ -238,7 +238,7 @@ final class Spotify {
         return Base64.encodeToString(bytes, Base64.URL_SAFE | Base64.NO_PADDING | Base64.NO_WRAP);
     }
 
-    private static final class HttpError extends IOException {
+    static final class HttpError extends IOException {
         final int status;
 
         HttpError(int status, boolean spotify) {

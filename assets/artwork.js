@@ -2,8 +2,11 @@
 
 const artRequests = new Map();
 const artCatalog = new Map();
+const activeArtwork = new Set();
+const unavailableArtwork = new Set();
 let artObserver;
-let artWorking = false;
+let nextAudioDbSearch = 0;
+let catalogKeysBusy = false;
 
 function artRequest(kind, label, row) {
   const artist = kind==="artists" ? label : row?.[3] || "";
@@ -19,8 +22,10 @@ function artRequest(kind, label, row) {
 }
 
 function artUrl(url) {
+  if (unavailableArtwork.has(url)) return "";
   if (/^(?:__)?portraits\/[a-zA-Z0-9-]+\.jpg$/.test(url || "")) return url;
   if (!native && /^https:\/\/coverartarchive\.org\/release-group\/[a-f0-9-]{36}\/front-250$/.test(url || "")) return url;
+  if (!native && /^https:\/\/(?:r2|www)\.theaudiodb\.com\/images\/media\/(?:artist|album|track)\/[a-z0-9_./-]+$/i.test(url || "")) return url;
   return "";
 }
 
@@ -28,16 +33,16 @@ function artInfo(id) {
   if (!id) return {};
   const request = artRequests.get(id);
   const found = artCatalog.get(id);
-  if (found?.photo) return found;
+  if (artUrl(found?.photo)) return found;
   if (!request) return {};
   if (request.kind==="artist") {
     const profile = profileFor(request.artist);
-    if (profile.photo) return {...profile,provider:"Wikimedia Commons"};
+    if (artUrl(profile.photo)) return {...profile,provider:profile.provider || "Wikimedia Commons"};
   }
   const sample = Object.prototype.hasOwnProperty.call(giroSampleAlbums,request.artist) && giroSampleAlbums[request.artist];
   if (!native && sample && key(sample[0])===key(request.album) && request.kind==="album") {
-    return {photo:`https://coverartarchive.org/release-group/${sample[1]}/front-250`,
-      source:`https://musicbrainz.org/release-group/${sample[1]}/cover-art`,provider:"Cover Art Archive"};
+    const photo=`https://coverartarchive.org/release-group/${sample[1]}/front-250`;
+    if (artUrl(photo)) return {photo,source:`https://musicbrainz.org/release-group/${sample[1]}/cover-art`,provider:"Cover Art Archive"};
   }
   return found || {};
 }
@@ -64,7 +69,7 @@ function paintArtwork(node) {
   const entry=artInfo(node.dataset.art);
   const url=artUrl(entry.photo);
   const current=node.querySelector(".art-image");
-  if (!url || current?.getAttribute("src")===url) return;
+  if (!url || (current?.getAttribute("src")===url && !current.hidden)) return;
   const image=document.createElement("img");
   image.className="art-image";
   image.alt="";
@@ -78,11 +83,11 @@ function hydrateArtwork() {
   if (artObserver) artObserver.disconnect();
   const images=[...document.querySelectorAll("[data-art]")];
   for (const node of images) paintArtwork(node);
-  if (!native || !artworkEnabled() || typeof IntersectionObserver==="undefined") return;
+  if ((!native && !artworkEnabled()) || typeof IntersectionObserver==="undefined") return;
   artObserver=new IntersectionObserver(entries=>{
     for (const entry of entries) entry.target.dataset.inView=entry.isIntersecting ? "yes" : "no";
     if (entries.some(entry=>entry.isIntersecting)) nextArtwork();
-  },{rootMargin:"140px"});
+  },{rootMargin:"270px"});
   for (const node of images) if (!artUrl(artInfo(node.dataset.art).photo)) artObserver.observe(node);
 }
 
@@ -91,38 +96,88 @@ function artworkEnabled() {
 }
 
 function requestArt(id,retry=false) {
-  if (!native || !artworkEnabled() || !artRequests.has(id)) return Promise.resolve({});
+  const request=artRequests.get(id);
+  if (!request || (!native && !artworkEnabled())) return Promise.resolve({});
   const current=artCatalog.get(id);
   if (current?.pending) return current.pending;
   if (!retry && (artUrl(artInfo(id).photo) || (current?.after || 0)>Date.now())) return Promise.resolve(artInfo(id));
-  const pending=call("artwork",{...artRequests.get(id),retry}).then(entry=>{
-    const data={...entry,after:Date.now()+15*60*1000};
-    artCatalog.set(id,data);
-    for (const node of document.querySelectorAll("[data-art]")) if (node.dataset.art===id) paintArtwork(node);
+  const find=native ? call("artwork",{...request,retry,cachedOnly:!artworkEnabled()}) : webArtwork(request);
+  const pending=find.catch(()=>({retryImage:true})).then(entry=>{
+    const data={...entry,after:Date.now()+(entry.retryImage?2:15)*60*1000};
+    if (artCatalog.get(id)?.pending===pending) {
+      if (retry && data.photo) unavailableArtwork.delete(data.photo);
+      artCatalog.set(id,data);
+      for (const node of document.querySelectorAll("[data-art]")) if (node.dataset.art===id) paintArtwork(node);
+    }
     return data;
-  }).catch(()=>{
-    const miss={after:Date.now()+2*60*1000};
-    artCatalog.set(id,miss);
-    return miss;
   });
   artCatalog.set(id,{pending});
   return pending;
 }
 
-async function nextArtwork() {
-  if (artWorking || !artworkEnabled()) return;
-  const node=[...document.querySelectorAll('[data-art][data-in-view="yes"]')].find(candidate=>{
-    const id=candidate.dataset.art;
-    const current=artCatalog.get(id);
-    return !artUrl(artInfo(id).photo) && !current?.pending && !(current?.after>Date.now());
-  });
-  if (!node) return;
-  artWorking=true;
-  try { await requestArt(node.dataset.art); }
-  finally {
-    artWorking=false;
-    nextArtwork();
+function nextArtwork() {
+  if (!native && !artworkEnabled()) return;
+  const limit=native?3:1;
+  if (activeArtwork.size>=limit) return;
+  for (const node of document.querySelectorAll('[data-art][data-in-view="yes"]')) {
+    const id=node.dataset.art;
+    const entry=artCatalog.get(id);
+    if (activeArtwork.has(id) || artUrl(artInfo(id).photo) || entry?.pending || entry?.after>Date.now()) continue;
+    activeArtwork.add(id);
+    requestArt(id).finally(()=>{ activeArtwork.delete(id);nextArtwork(); });
+    if (activeArtwork.size>=limit) break;
   }
+}
+
+function resetMissingArtwork() {
+  for (const [id,entry] of artCatalog) if (!artUrl(entry.photo) || entry.illustrates==="album") artCatalog.delete(id);
+}
+
+function pickWebArtwork(items,field,name,idField) {
+  const normalized=GiroAnalytics.norm(name);
+  if (!normalized || !Array.isArray(items)) return null;
+  const matches=items.filter(item=>item && GiroAnalytics.norm(item[field] || "")===normalized);
+  const exact=matches.filter(item=>key(item[field])===key(name));
+  const choices=exact.length?exact:matches;
+  if (!choices.length || new Set(choices.map(item=>item[idField])).size!==1) return null;
+  return choices[0];
+}
+
+async function webAudioDb(path,query) {
+  const wait=Math.max(0,nextAudioDbSearch-Date.now());
+  nextAudioDbSearch=Date.now()+wait+2100;
+  if (wait) await new Promise(resolve=>setTimeout(resolve,wait));
+  if (!artworkEnabled()) return {};
+  const controller=new AbortController();
+  const timeout=setTimeout(()=>controller.abort(),7000);
+  try {
+    const response=await fetch(`https://www.theaudiodb.com/api/v1/json/123/${path}?${new URLSearchParams(query)}`,{signal:controller.signal,credentials:"omit",referrerPolicy:"no-referrer"});
+    if (response.status===429) nextAudioDbSearch=Date.now()+65000;
+    if (!response.ok) throw new Error("Catálogo indisponível.");
+    return response.json();
+  } finally { clearTimeout(timeout); }
+}
+
+async function webArtwork({kind,artist,title,album}) {
+  const source=(value,type,photo)=>artUrl(photo) ? {photo,provider:"TheAudioDB",source:`https://www.theaudiodb.com/${type}/${value}`} : {};
+  if (kind==="artist") {
+    const result=await webAudioDb("search.php",{s:artist});
+    const selected=pickWebArtwork(result.artists,"strArtist",artist,"idArtist");
+    if (selected && artUrl(selected.strArtistThumb)) return source(selected.idArtist,"artist",selected.strArtistThumb);
+    if (!album) return {};
+    const cover=await webArtwork({kind:"album",artist,title,album});
+    return cover.photo ? {...cover,illustrates:"album"} : {};
+  }
+  if (kind==="track" && !album) {
+    const result=await webAudioDb("searchtrack.php",{s:artist,t:title});
+    const selected=pickWebArtwork(result.track?.filter(item=>item && GiroAnalytics.norm(item.strArtist || "")===GiroAnalytics.norm(artist)),"strTrack",title,"idAlbum");
+    album=selected?.strAlbum || "";
+  }
+  if (!album) return {};
+  const result=await webAudioDb("searchalbum.php",{s:artist,a:album});
+  const matches=result.album?.filter(item=>item && GiroAnalytics.norm(item.strArtist || "")===GiroAnalytics.norm(artist));
+  const selected=pickWebArtwork(matches,"strAlbum",album,"idAlbum");
+  return selected ? source(selected.idAlbum,"album",selected.strAlbumThumb || selected.strAlbumThumbHQ) : {};
 }
 
 function artworkCredit(info) {
@@ -134,8 +189,49 @@ function artworkCredit(info) {
     ${info.licenseUrl ? button("Licença","link","catalogLink","quiet small",info.licenseUrl) : ""}</div>`;
 }
 
+async function openArtworkKeys() {
+  const keys=await call("catalogKeysStatus");
+  const providers=[["fanart","Fanart.tv"],["audioDb","TheAudioDB Premium"],["lastFm","Last.fm"]];
+  modal("Chaves dos catálogos",`<form id="catalog-keys-form" autocomplete="off"><p class="dialog-copy">
+    As fontes públicas já estão ativas. As chaves adicionais ficam criptografadas no aparelho.</p>${providers.map(([id,label])=>
+      `<label class="field">${label}<input type="password" name="${id}" maxlength="128" spellcheck="false" autocapitalize="off"
+        placeholder="${keys[id]?"Chave salva":"Opcional"}"></label>`+
+      (keys[id]?`<label class="check-line"><input type="checkbox" name="${id}Remove"> Remover a chave de ${label}</label>`:"")).join("")}
+    <div class="dialog-actions"><button type="submit" class="button primary small">Salvar chaves</button></div></form>`);
+}
+
+async function saveArtworkKeys(form) {
+  if (catalogKeysBusy) return;
+  const values=new FormData(form);
+  const fields={};
+  for (const id of ["fanart","audioDb","lastFm"]) {
+    fields[id]=values.get(id).trim();
+    fields[id+"Remove"]=values.has(id+"Remove");
+  }
+  catalogKeysBusy=true;
+  const save=form.querySelector("button[type=submit]");
+  save.disabled=true;
+  try {
+    await call("catalogKeysSave",fields);
+    form.reset();
+    if (dialog.contains(form) && dialog.open) dialog.close();
+    resetMissingArtwork();
+    render();
+    toast("Chaves dos catálogos atualizadas.");
+  } catch (error) { toast(error.message); }
+  finally { catalogKeysBusy=false;save.disabled=false; }
+}
+
 document.addEventListener("error",event=>{
   if (event.target instanceof HTMLImageElement && event.target.classList.contains("art-image")) {
+    unavailableArtwork.add(event.target.getAttribute("src"));
     event.target.hidden=true;
+    if (!native) {
+      const node=event.target.closest("[data-art]");
+      if (node && node.dataset.inView!=="no") {
+        node.dataset.inView="yes";
+        nextArtwork();
+      }
+    }
   }
 },true);
