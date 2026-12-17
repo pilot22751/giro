@@ -1,0 +1,100 @@
+.arcade-featured {grid-template-columns:repeat(2,minmax(0,1fr))}
+.arcade-featured .game-mode {
+  position:relative;isolation:isolate;overflow:hidden;background:linear-gradient(130deg,#133d2a,var(--surface));
+  border-color:#2f6046;
+}
+.arcade-featured .game-mode-chain {background:linear-gradient(125deg,#123c36,var(--surface));border-color:#2b5c4e}
+.arcade-featured .game-mode::before {
+  content:"";position:absolute;right:-24px;top:-40px;z-index:-1;width:180px;height:160px;
+  background:repeating-radial-gradient(circle at 70% 35%,transparent 0 7px,#5eeaa735 7px 8px,transparent 8px 13px);
+  mask-image:radial-gradient(ellipse at 70% 35%,black 15%,transparent 69%);
+}
+.arcade-featured .game-mode-chain::before {
+  background:repeating-linear-gradient(70deg,transparent 0 6px,#67edd557 6px 10px,transparent 10px 14px);
+  transform:rotate(30deg);top:-70px;
+}
+.arcade-featured .tile-icon {background:var(--accent);color:var(--accent-ink)}
+.arcade-featured .game-mode-chain .tile-icon {background:var(--mint)}
+.arcade-featured .game-mode p {color:#c0d4c9;max-width:38ch}
+.arcade-record {display:block;margin-top:6px;color:var(--mint);font-weight:700}
+.game-mode .button,.game-round .button {min-height:44px;overflow-wrap:anywhere}
+.game-mode .button {width:100%;font-size:.86rem}
+.game-top .data-label {white-space:normal;text-align:right}
+.game-round .playing-cover {flex-shrink:0}
+.game-round .playing-item > div {min-width:0}
+.game-result .arcade-result {margin:0 0 12px}
+.secret-card,.chain-stage>div {
+  border:1px solid var(--outline-active);border-radius:16px;padding:18px;
+  background:radial-gradient(ellipse at 0 120%,#57f8a41d,transparent 84%),var(--nav);
+}
+.secret-card>strong {
+  font-size:clamp(1.4rem,5vw,2rem);line-height:1.17;letter-spacing:.02em;overflow-wrap:anywhere;
+  color:var(--accent-text);
+}
+.secret-card p {margin-top:7px;overflow-wrap:anywhere}
+.secret-controls,.chain-score,.secret-option {display:flex;align-items:center;justify-content:space-between;gap:10px}
+.secret-controls {margin-top:10px;color:var(--sub);min-height:44px}
+.secret-controls button {flex:none}
+.secret-options,.chain-picks {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:12px 0}
+.secret-option {
+  border:1px solid var(--outline-active);border-radius:13px;background:var(--surface);
+  min-height:60px;padding:9px;
+}
+.secret-option .playing-cover {height:42px;width:42px}
+.secret-option svg {width:18px;height:18px}
+.secret-hint {color:var(--sub)}
+.secret-option.correct,.chain-picks .correct {opacity:1;background:#1e4530;color:#ccf8dd;border-color:#63c88c}
+.secret-option.wrong,.chain-picks .wrong {opacity:1;background:#3d2720;color:#ffd0bd;border-color:#dd907b}
+.chain-picks button {font-size:1.06rem;min-height:48px}
+.chain-score {margin-bottom:10px;font-size:.91rem;color:var(--accent-text)}
+.chain-score span {color:#628471;margin-right:6px}
+.chain-score .lit svg {color:var(--accent);fill:currentColor}
+.chain-stage {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:0 0 12px}
+.chain-stage>div {display:flex;flex-direction:column;align-items:center;text-align:center;gap:10px;padding:14px}
+.chain-stage .playing-item {flex-direction:column;align-items:stretch;width:100%;text-align:center}
+.chain-stage .playing-cover {align-self:center;width:min(100%,124px);height:auto;aspect-ratio:1}
+.chain-stage>div>strong {margin-top:auto;font-size:clamp(1rem,3.8vw,1.42rem);letter-spacing:-.04em;color:var(--mint)}
+.chain-stage>div+div {border-color:var(--accent)}
+.chain-stage>div+div>strong {color:var(--accent)}
+.chain-prompt {color:var(--text)}
+@media (max-width:640px) {
+  .secret-options {grid-template-columns:minmax(0,1fr)}
+  .secret-card {padding:14px}
+  .secret-option {min-height:52px;padding:7px 12px}
+  .secret-option .playing-cover {width:36px;height:36px}
+  .chain-stage>div {padding:10px 8px}
+}
+@media (max-width:370px) {
+  .secret-controls {flex-wrap:wrap}
+  .game-mode .button {font-size:.8rem}
+  .game-mode .button svg {display:none}
+  .game-top .button {min-width:120px}
+}
+
+.game-difficulty {border:0;min-width:0;padding:0;margin:0}
+.game-difficulty legend {font-size:.9rem;font-weight:700;padding:0;margin-bottom:8px}
+.difficulty-picks {display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;max-width:600px}
+.difficulty-picks .chip {
+  min-height:46px;padding-inline:6px;gap:7px;font-size:.9rem;
+  background:var(--nav);color:var(--sub);border-color:var(--outline);
+}
+.difficulty-picks .chip::before {
+  content:"";width:18px;height:14px;flex:none;
+  background:linear-gradient(currentColor 0 0) 0 100%/3px 5px,
+    linear-gradient(var(--bar2,currentColor) 0 0) 5px 100%/3px 8px,
+    linear-gradient(var(--bar3,currentColor) 0 0) 10px 100%/3px 11px,
+    linear-gradient(var(--bar4,currentColor) 0 0) 15px 100%/3px 14px;
+  background-repeat:no-repeat;
+}
+.difficulty-picks [data-v="easy"] {--bar2:var(--outline)}
+.difficulty-picks :is([data-v="easy"],[data-v="medium"]) {--bar3:var(--outline)}
+.difficulty-picks .chip:not([data-v="impossible"]) {--bar4:var(--outline)}
+.difficulty-picks .chip:hover {border-color:var(--outline-active);color:var(--text)}
+.difficulty-picks .chip.active {background:var(--selection);border-color:var(--accent);color:var(--accent)}
+.difficulty-picks .chip.active:before {--outline:#356849}
+.game-difficulty small {display:block;color:var(--sub);margin-top:8px}
+.cover-prompt img {transform:scale(var(--cover-zoom,1))}
+.estimate-field #game-exact {background:var(--surface);color:var(--text);border:1px solid var(--outline-active);border-radius:10px;padding:10px;font-size:1rem}
+@media (max-width:540px) {
+  .difficulty-picks {grid-template-columns:repeat(2,minmax(0,1fr))}
+}

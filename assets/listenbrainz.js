@@ -2,7 +2,7 @@
 
 let listenStatus={user:"",lastSync:0,more:false};
 let listenBusy=false, listenMessage="", listenError="", listenTrack=null, listenDraft="";
-let listenTimer, listenChecked=0, listenEpoch=0, listenNowPending=false, listenForeground=true;
+let listenTimer, listenNowAt=0, listenChecked=0, listenEpoch=0, listenNowPending=false, listenForeground=true;
 
 function listenNote(data) {
   if (!data?.live) return "";
@@ -21,11 +21,12 @@ function listenTotals() {
 
 function listenPanel() {
   if (!native) return "";
-  const {user,lastSync,more}=listenStatus;
+  const {user,lastSync,more,through}=listenStatus;
+  const progress=through ? "Histórico consultado até "+fullDay.format(through) : "Buscando escutas anteriores…";
   const stamp=lastSync ? shortDate.format(lastSync)+" às "+clock.format(lastSync) : "";
   const track=listenTrack;
   const controls=user ? `
-    <div class="listen-account"><strong>${esc(user)}</strong><small>${more?"Buscando páginas anteriores…":stamp?"Última sincronização em "+stamp:"Primeira sincronização"}</small></div>
+    <div class="listen-account"><strong>${esc(user)}</strong><small>${more?progress:stamp?"Última sincronização em "+stamp:"Primeira sincronização"}</small></div>
     ${listenTotals()}
     ${track?.title ? `<div class="listen-playing">${cover(track.title,"tracks",[0,0,track.title,track.artist,track.album,track.uri])}
       <div><span class="eyebrow">Tocando agora</span><strong>${esc(track.title)}</strong><p>${esc(track.artist)}</p></div>
@@ -69,6 +70,7 @@ async function checkListenNow() {
   if (!listenStatus.user || listenNowPending || listenBusy || state.tab!=="library" || !listenForeground || document.hidden) return;
   const epoch=listenEpoch;
   listenNowPending=true;
+  listenNowAt=Date.now();
   try {
     const result=await call("listenBrainzNow");
     if (epoch===listenEpoch) listenTrack=result;
@@ -139,14 +141,18 @@ async function syncListens(manual=false,user="",all=false) {
     const result=user ? await call("listenBrainzConnect",{user}) : await call("listenBrainzSync",{manual,all});
     if (epoch!==listenEpoch) return;
     listenStatus=result.status;
+    if ((user || isDemo()) && listenStatus.user) invalidateGame();
     listenDraft="";
     if (result.added || result.updated || user || (isDemo() && listenStatus.user)) {
       await refreshListens(epoch);
     }
     const labels=[];
-    if (result.added) labels.push(plural(result.added,"nova escuta","novas escutas"));
-    if (result.updated) labels.push(plural(result.updated,"registro atualizado","registros atualizados"));
-    listenMessage=labels.length ? labels.join(" · ") : info.live || info.total ? "Nenhuma nova escuta do Spotify." :
+    const added=listenStatus.scanAdded ?? result.added;
+    const updated=listenStatus.scanUpdated ?? result.updated;
+    if (added) labels.push(plural(added,"nova escuta","novas escutas"));
+    if (updated) labels.push(plural(updated,"registro atualizado","registros atualizados"));
+    listenMessage=labels.length ? labels.join(" · ") : listenStatus.more ? "Buscando escutas do Spotify…" :
+      info.live || info.total ? "Nenhuma nova escuta do Spotify." :
       "Aguardando escutas do Spotify. Confira a importação no ListenBrainz.";
     if (manual && state.tab!=="library") toast(listenMessage);
   } catch (error) {
@@ -159,7 +165,7 @@ async function syncListens(manual=false,user="",all=false) {
     if (epoch===listenEpoch) {
       listenBusy=false;
       paintListenPanel();
-      if (!listenError && !listenStatus.more) checkListenNow();
+      if (!listenError && (!listenStatus.more || manual || Date.now()-listenNowAt>=60000)) checkListenNow();
       scheduleListen(listenStatus.more && !listenError ? 3500 : 60000);
     }
   }
@@ -170,6 +176,7 @@ function resetListen() {
   clearTimeout(listenTimer);
   listenStatus={user:"",lastSync:0,more:false};
   listenTrack=null;
+  listenNowAt=0;
   listenBusy=false;
   listenMessage=listenError=listenDraft="";
 }

@@ -1,0 +1,229 @@
+/* Navegação dentro das seções. As abas de período e o Início têm seus próprios controles. */
+:is(.list-toolbar,.explore-sort,.studio-subnav,.studio-filters,.clock-switch,.entity-toolbar,.memory-tabs) .chip {
+  min-height:40px;
+  padding-inline:.85rem;
+  font-size:.86rem;
+}
+:is(.list-toolbar,.studio-filters,.clock-switch,.entity-toolbar,.memory-tabs) .chip.active {
+  color:var(--accent);
+}
+:is(.table-wrap,.studio-series,.insight-deck,.chat-thread) {
+  scrollbar-width:thin;
+  scrollbar-color:var(--outline-active) transparent;
+  overscroll-behavior-inline:contain;
+}
+:is(.table-wrap,.insight-deck,.chat-thread) button:focus-visible {outline-offset:-2px}
+:is(.list-toolbar,.chat-compose,.library-card,.nvidia-form) input {min-height:44px;font-size:max(1rem,16px)}
+:is(.list-toolbar,.chat-compose,.library-card,.nvidia-form) input::placeholder {color:var(--muted);opacity:1}
+
+/* Explorar */
+.list-toolbar {margin-bottom:1.25rem}
+.list-toolbar .search-box {flex:1}
+.list-toolbar .search-box:focus-within {border-color:var(--accent);box-shadow:0 0 0 1px var(--accent)}
+.explore-sort {display:flex;align-items:center;gap:.25rem;flex-wrap:wrap}
+.explore-sort:not(:empty) {margin-block:.5rem}
+.explore-sort .chip {padding-inline:.65rem;font-size:.8rem;gap:5px}
+.explore-sort svg {width:15px;height:15px}
+.explore-sort [data-act=exploreFav] {margin-left:auto;border-color:var(--outline)}
+.explore-sort [data-act=exploreFav].active {color:var(--accent)}
+.explore-sort .active svg {fill:currentColor}
+#explore-results .rank-row {grid-template-columns:minmax(2.25em,max-content) auto minmax(0,1fr) auto}
+#explore-results :is(.rank-row,.history-row) {min-height:66px;gap:13px;padding:10px 6px}
+#explore-results .cover {width:46px;height:46px}
+#explore-results .rank-index {color:var(--muted);font-size:.88rem;text-align:center;font-weight:700}
+#explore-results li:nth-child(-n+3) .rank-index {color:var(--accent)}
+#explore-results .rank-title strong {font-size:1rem}
+#explore-results .rank-value {font-size:.98rem;color:var(--text)}
+#explore-results :is(.rank-title,.rank-value) small {font-size:.8rem;font-weight:600}
+#explore-results .date-group {font-size:.86rem;padding-block:1.2rem .5rem;color:var(--accent)}
+#explore-results .dialog-actions .button {width:100%;min-height:44px}
+
+/* Métricas e relógio de escuta */
+.studio-subnav {gap:6px;margin-bottom:1rem}
+.studio-subnav .chip.active {background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
+.studio-kpis .studio-metric {
+  background:var(--surface);
+  border-color:var(--outline);
+  color:var(--accent);
+}
+.studio-kpis .studio-metric:first-child {background:linear-gradient(135deg,var(--selection),var(--surface))}
+.studio-metric small {font-size:.81rem;color:var(--text)}
+.studio-metric strong {font-size:clamp(1.45rem,3.1vw,2.1rem);letter-spacing:-.045em}
+.studio-metric p,.studio-panel-head p,.studio-method {font-size:.84rem}
+.studio-metric p {margin-top:.5rem}
+.studio-kpis>.studio-metric:nth-child(7):last-child {grid-column:span 2}
+.studio-panel-head>div {min-width:0;overflow-wrap:anywhere}
+.studio-genres span {overflow-wrap:anywhere}
+.studio-panel .discovery-grid .insight p {font-size:.85rem}
+.studio-panel .discovery-grid>.insight:last-child:nth-child(odd) {grid-column:1/-1}
+.radial-chart::before {
+  background:radial-gradient(circle,transparent 60%,var(--chart-track) 61% 62%,transparent 63%);
+}
+.radial-label,.radial-caption,.radial-core span {font-size:.76rem}
+.radial-core strong {font-size:1.05rem}
+.radial-core small {font-size:.62rem}
+.radial-core {top:35%;left:35%;width:30%;height:30%}
+.radial-ranking .time-rank {min-height:42px;grid-template-columns:2.4rem 1fr auto;gap:12px}
+.radial-ranking .time-rank strong {min-width:5rem}
+:is(.time-rank,.weekday-chart) :is(strong,span) {font-size:.86rem}
+.weekday-chart span {overflow-wrap:anywhere}
+.heat-grid {grid-template-columns:2rem repeat(24,minmax(0,1fr));min-width:0}
+.heat-grid small {width:max-content;font-size:.68rem;padding:0}
+.heat-day,.heat-legend,.series-column small,.series-tip {font-size:.75rem}
+.studio-series {grid-template-columns:repeat(var(--series-count),minmax(3.5rem,1fr))}
+.studio-series .series-tip {height:auto;overflow-wrap:anywhere}
+
+/* Os números podem rolar enquanto o nome da faixa continua visível. */
+.studio-table {border-collapse:separate;border-spacing:0;font-size:.91rem}
+.studio-table th {font-size:.75rem}
+.studio-table .table-link {min-height:42px;width:100%}
+.table-link .cover {width:36px;height:36px}
+.table-link small {font-size:.79rem}
+.studio-table .history-row {grid-template-columns:auto minmax(0,1fr);max-width:18rem}
+.studio-table tr:has(.table-link):is(:hover,:focus-within) {background:var(--selection)}
+.studio-table :is(th,td):nth-child(n+3) {text-align:right}
+.studio-table .table-link:hover {color:var(--accent)}
+
+/* Artistas, faixas e álbuns */
+.entity-back {min-height:44px;margin-bottom:.45rem;padding:0 .5rem 0 0}
+.entity-hero.entity-has-art {min-height:clamp(275px,35vw,355px);border-color:var(--outline)}
+.entity-has-art .entity-picture {width:64%}
+.entity-has-art::after {
+  background:linear-gradient(90deg,var(--surface) 0 36%,transparent 78%),
+    linear-gradient(0deg,#070a0aee,transparent 85%);
+}
+/* Capa quadrada inteira para faixas e álbuns. */
+.entity-has-art:has(.entity-picture:not(.artist)) {
+  align-items:center;min-height:0;padding:clamp(16px,2.1vw,28px);gap:clamp(16px,2.1vw,28px);
+  background:radial-gradient(ellipse at 0% 0%,var(--selection),var(--surface) 70%);
+}
+.entity-has-art:has(.entity-picture:not(.artist))::after {display:none}
+.entity-has-art .entity-picture:not(.artist) {
+  position:relative;z-index:0;inset:auto;width:clamp(140px,23vw,245px);height:auto;
+  aspect-ratio:1;border-radius:14px;font-size:clamp(3rem,7vw,5.5rem);box-shadow:0 10px 28px #0006;
+}
+.entity-intro {max-width:75%;min-width:0}
+.entity-picture:not(.artist)+.entity-intro {padding:0;max-width:100%}
+.entity-intro .actions .button {max-width:100%;overflow-wrap:anywhere}
+.entity-intro h1 {letter-spacing:-.055em;line-height:1.06;text-wrap:balance}
+.entity-intro p {max-width:50ch;line-height:1.5;color:var(--text)}
+.entity-intro .button.secondary {background:var(--surface-raised)}
+.entity-intro .button.secondary:hover {background:var(--selection)}
+.entity-intro .button.small,.entity-toolbar .button.small {min-height:42px}
+.source-credit {font-size:.75rem;gap:0 12px;overflow-wrap:anywhere}
+.source-credit .button.quiet {font-size:.76rem;min-height:36px;gap:5px}
+.similar-card {grid-template-columns:minmax(0,1fr);justify-items:center;text-align:center;padding:12px 6px}
+.similar-card .cover {width:min(85%,90px);height:auto;aspect-ratio:1;margin-bottom:4px}
+.similar-card strong {font-size:.91rem;line-height:1.35}
+.similar-card small {font-size:.76rem}
+
+/* Chat */
+.insight-deck {grid-auto-columns:minmax(min(80%,260px),1fr);gap:12px}
+.insight-story {display:flex;flex-direction:column;align-items:start;overflow-wrap:anywhere}
+.insight-story p {font-size:.93rem;line-height:1.5;color:var(--text)}
+.insight-story .button {margin-top:auto;min-height:40px}
+.chat-shell {margin-block:1rem;background:var(--surface)}
+.chat-top {flex-wrap:wrap}
+.chat-top p,.chat-scope,.chat-facts p {font-size:.8rem}
+.chat-tools .button,.chat-prompts .button {min-height:42px;font-size:.86rem;overflow-wrap:anywhere}
+.chat-thread {max-height:60dvh}
+.chat-message {padding:12px 14px;border-bottom-left-radius:3px;overflow-wrap:anywhere}
+.chat-message.user {border-bottom-left-radius:12px;border-bottom-right-radius:3px}
+.chat-message p {font-size:.97rem;line-height:1.6}
+.chat-message small {font-size:.73rem}
+.chat-compose .button {height:auto;min-height:44px;flex:none}
+.chat-prompts {gap:8px}
+.chat-prompts .button {text-align:left}
+
+/* Biblioteca, recaps e desafios */
+.library-grid>.library-card {min-width:0;overflow-wrap:anywhere}
+.library-card p {font-size:.94rem;line-height:1.6}
+.library-card .details-block {padding-top:5px}
+.library-card .details-block summary {padding-block:.7rem}
+.library-card .details-block :is(li,p) {font-size:.88rem}
+.library-card .button.small,.library-grid~.section .button.small,.games-hero .button.small,.recap-hero .button.small {min-height:42px}
+.recap-hero .actions {margin-top:16px}
+.recap-hero .actions .button {margin-top:0}
+.recap-grid .cover {width:clamp(56px,8vw,86px);height:auto;aspect-ratio:1}
+.recap-card p,.archive-card small {font-size:.84rem}
+.recap-grid~.section .insight {min-width:0;overflow-wrap:anywhere}
+.archive-year {flex-wrap:wrap}
+.archive-year .button {margin-left:auto}
+.games-hero .xp-meter progress {background:var(--chart-track);border:0}
+.games-hero progress::-webkit-progress-bar {background:var(--chart-track)}
+.games-hero progress::-webkit-progress-value {background:var(--accent)}
+.games-hero .actions {margin-bottom:.6rem}
+.game-modes .game-mode {overflow-wrap:anywhere}
+.game-mode .button {min-height:44px;width:100%}
+.quiz-choice {min-height:46px;overflow-wrap:anywhere}
+
+@media (max-width:750px) {
+  .welcome {display:grid;grid-template-columns:1fr auto;align-items:center;gap:5px 8px}
+  .welcome>div {display:contents}
+  .welcome p {grid-column:1/-1;grid-row:2;margin-top:0;font-size:.95rem}
+  .welcome .data-label {grid-column:2;grid-row:1;font-size:.72rem}
+  .list-toolbar {margin-bottom:1rem}
+  .list-toolbar .chips,.studio-subnav {gap:3px}
+  :is(.list-toolbar,.explore-sort,.studio-subnav,.studio-filters,.clock-switch,.entity-toolbar,.memory-tabs) .chip {
+    font-size:.84rem;padding-inline:.55rem;
+  }
+  :is(.list-toolbar,.studio-subnav) .chip {flex:1;padding-inline:3px}
+  .explore-sort .chip {font-size:.78rem;padding-inline:6px}
+  #explore-results .rank-row {grid-template-columns:minmax(1.5rem,max-content) auto minmax(0,1fr) auto}
+  #explore-results :is(.rank-row,.history-row) {gap:8px;padding-inline:0;min-height:63px}
+  #explore-results .cover {width:42px;height:42px}
+  #explore-results :is(.rank-title strong,.rank-value) {font-size:.94rem}
+  .studio-kpis {gap:8px}
+  .studio-kpis .studio-metric {padding:12px}
+  .studio-table td {font-size:.86rem}
+  .studio-table .table-link {max-width:min(43vw,220px)}
+  .studio-table:has(.table-link) :is(th,td):nth-child(2) {
+    position:sticky;left:0;z-index:1;background:var(--surface);box-shadow:4px 0 7px -5px #000;
+  }
+  .studio-table :is(th,td) {padding:6px}
+  .studio-table .table-link:focus-visible {color:var(--accent)}
+  .entity-has-art .entity-picture.artist {width:100%;height:72%}
+  .entity-has-art .entity-picture.artist .art-image {object-position:50% 55%}
+  .entity-has-art:has(.entity-picture.artist) {background:var(--nav);padding-top:115px}
+  .entity-has-art:has(.entity-picture:not(.artist)) {flex-direction:column;align-items:flex-start}
+  .entity-has-art .entity-picture:not(.artist) {width:min(46%,180px);align-self:center}
+  .entity-picture:not(.artist)+.entity-intro {text-align:center}
+  .entity-picture:not(.artist)+.entity-intro .actions {justify-content:center}
+  .entity-has-art::after {
+    background:linear-gradient(90deg,#090b0c91,transparent 95%),
+      linear-gradient(0deg,#08090afb 28%,#08090aab 49%,transparent 77%);
+  }
+  .entity-intro {max-width:100%;padding:18px}
+  .source-credit {margin-top:10px}
+  .source-credit>span {flex-basis:100%}
+  .entity-intro p {font-size:.87rem}
+  .heat-grid {gap:2px}
+  .heat-cell {min-height:16px}
+  .archive-card {padding:10px 7px}
+  .chat-prompts .button {width:100%;justify-content:flex-start}
+  .chat-thread:has(.chat-welcome) {min-height:185px}
+  .library-grid {gap:12px}
+}
+@media (max-width:550px) {
+  .memory-tabs+.memory-tabs {display:grid;grid-template-columns:1fr 1fr;gap:4px}
+  .memory-tabs+.memory-tabs .chip {border-color:var(--outline)}
+  .memory-tabs+.memory-tabs .chip.active {border-color:var(--outline-active)}
+  .radial-layout {grid-template-columns:1fr;gap:12px}
+  .radial-chart {width:min(100%,275px)}
+  .radial-ranking .time-rank {grid-template-columns:2.5rem minmax(0,1fr) auto}
+  .games-hero .actions .button,.library-card>.actions .button {flex:1 0 auto}
+}
+@media (max-width:370px) {
+  .welcome h1 {font-size:1.72rem}
+  .welcome .data-label {font-size:.68rem}
+  .list-toolbar .chips {gap:2px}
+  .list-toolbar .chips .chip {font-size:.75rem;padding-inline:2px}
+  .explore-sort .chip {font-size:.77rem;padding-inline:3px}
+  .explore-sort .chip {gap:3px}
+  #explore-results :is(.rank-row,.history-row) {gap:6px}
+  #explore-results .cover {width:36px;height:36px}
+  #explore-results .rank-value small {font-size:.73rem}
+  .studio-kpis .studio-metric {padding:10px}
+  .studio-panel .discovery-grid {grid-template-columns:1fr}
+  .game-mode .button {gap:4px}
+}

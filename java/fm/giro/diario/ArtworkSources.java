@@ -12,6 +12,8 @@ import java.nio.charset.StandardCharsets;
 import java.util.HashMap;
 import java.util.Locale;
 import java.util.Map;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 final class ArtworkSources {
     private static final String AUDIO_DB = "https://www.theaudiodb.com/api/v1/json/";
@@ -19,6 +21,21 @@ final class ArtworkSources {
     private static final String DEEZER = "https://api.deezer.com/";
     private static final String LAST_FM = "https://ws.audioscrobbler.com/2.0/";
     private static final String ITUNES = "https://itunes.apple.com/search";
+    // A different edition can illustrate the same album, but a live recording,
+    // remix or collaborator credit must never be stripped from a title.
+    private static final Pattern EDITION = Pattern.compile(
+        "(?i)^(?:\\d{4} )?(?:remaster(?:ed)?(?: version)?|deluxe(?: edition| version)?|" +
+        "super deluxe(?: edition)?|expanded edition|\\d{1,3}(?:st|nd|rd|th) anniversary edition)(?: \\d{4})?$");
+    private static final Pattern SUFFIX = Pattern.compile(
+        "^(.+)\\s+(?:\\(([^()]+)\\)|\\[([^\\[\\]]+)\\]|[-–—]\\s+([^()\\[\\]]+))$");
+
+    static String baseTitle(String title) {
+        Matcher match = SUFFIX.matcher(title.trim());
+        if (!match.matches()) return "";
+        String suffix = match.group(2) != null ? match.group(2) : match.group(3) != null ? match.group(3) : match.group(4);
+        String base = match.group(1).trim();
+        return EDITION.matcher(suffix.trim()).matches() && base.matches(".*[\\p{L}\\p{N}].*") ? base : "";
+    }
 
     static final class Entry {
         final String url;
@@ -53,7 +70,9 @@ final class ArtworkSources {
             if (numericId(id)) value = unique(audio("artist.php?i=" + id).optJSONArray("artists"), "strArtist", artist, "idArtist");
         }
         if (value == null) return null;
-        return new Entry(value.optString("strArtistThumb"), "TheAudioDB",
+        String photo = value.optString("strArtistThumb");
+        if (!imageLink(photo)) photo = value.optString("strArtistWideThumb");
+        return new Entry(photo, "TheAudioDB",
             numericLink("https://www.theaudiodb.com/artist/", value.optString("idArtist")),
             uuid(value.optString("strMusicBrainzID")), "", "");
     }
@@ -183,14 +202,18 @@ final class ArtworkSources {
 
     String itunesTrackAlbum(String artist, String title) throws Exception {
         JSONArray values = get(ITUNES + "?country=BR&entity=song&limit=12&term=" + encode(artist + " " + title), 3250).optJSONArray("results");
+        return uniqueItunesAlbum(values, artist, title);
+    }
+
+    static String uniqueItunesAlbum(JSONArray values, String artist, String title) {
         String album = "";
         for (int i = 0; values != null && i < values.length(); i++) {
             JSONObject item = values.optJSONObject(i);
             if (item == null || !Catalog.same(artist, item.optString("artistName")) || !Catalog.same(title, item.optString("trackName"))) continue;
             String candidate = item.optString("collectionName").replaceFirst("(?i)\\s+[-–]\\s+(Single|EP)$", "").trim();
-            if (!candidate.isEmpty() && candidate.length() <= 260) {
+            if (!candidate.isEmpty() && !item.isNull("collectionName") && candidate.length() <= 260) {
+                if (!album.isEmpty() && !Catalog.same(candidate, album)) return "";
                 album = candidate;
-                break;
             }
         }
         return album;
@@ -253,13 +276,13 @@ final class ArtworkSources {
         long wait;
         synchronized (nextRequest) {
             long now = android.os.SystemClock.elapsedRealtime();
-            if (cooldowns.getOrDefault(host, 0L) > now) return new JSONObject();
+            if (cooldowns.getOrDefault(host, 0L) > now) throw new ProviderError(429);
             wait = Math.max(0, nextRequest.getOrDefault(host, 0L) - now);
             nextRequest.put(host, now + wait + minimumInterval);
         }
         if (wait > 0) Thread.sleep(wait);
         synchronized (nextRequest) {
-            if (cooldowns.getOrDefault(host, 0L) > android.os.SystemClock.elapsedRealtime()) return new JSONObject();
+            if (cooldowns.getOrDefault(host, 0L) > android.os.SystemClock.elapsedRealtime()) throw new ProviderError(429);
         }
         HttpURLConnection request = (HttpURLConnection) url.openConnection();
         try {

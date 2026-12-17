@@ -22,6 +22,7 @@ import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.zip.ZipEntry;
@@ -254,35 +255,15 @@ final class History extends SQLiteOpenHelper {
         SQLiteDatabase db = getWritableDatabase();
         db.beginTransaction();
         try {
+            // The API returns newest first. Give exact ZIP matches priority so a
+            // brief replay cannot take the slot of the previous, correctly timed listen.
+            List<Match> approximate = new ArrayList<>();
             for (Play play : listens) {
                 if (!play.valid() || play.listenId.isEmpty()) continue;
-                try (Cursor c = db.rawQuery("SELECT id,duration_kind,source FROM plays " +
-                        "WHERE listen_id<>'' AND listen_id=?", new String[]{play.listenId})) {
-                    if (c.moveToFirst()) {
-                        if (c.getInt(2) == 1 && c.getInt(1) > play.durationKind) {
-                            ContentValues better = new ContentValues();
-                            better.put("duration_kind", play.durationKind);
-                            better.put("ms", play.ms);
-                            db.update("plays", better, "id=?", new String[]{c.getString(0)});
-                            result.updated++;
-                        } else result.duplicate++;
-                        continue;
-                    }
-                }
-                Match zip = counterpart(db, play, false);
-                if (zip == null) {
-                    db.insertOrThrow("plays", null, values(play, true));
-                    result.added++;
-                } else {
-                    ContentValues link = new ContentValues();
-                    link.put("listen_id", play.listenId);
-                    if (zip.album.isEmpty() && !play.album.isEmpty()) link.put("album", play.album);
-                    if (zip.uri.isEmpty() && !play.uri.isEmpty()) link.put("uri", play.uri);
-                    db.update("plays", link, "id=?", new String[]{Long.toString(zip.id)});
-                    if (link.size() > 1) result.updated++;
-                    else result.duplicate++;
-                }
+                mergeListen(db, play, result, approximate);
             }
+            approximate.sort((a, b) -> Long.compare(a.score, b.score));
+            for (Match entry : approximate) mergeListen(db, entry.play, result, null);
             db.setTransactionSuccessful();
         } finally {
             db.endTransaction();
@@ -290,8 +271,64 @@ final class History extends SQLiteOpenHelper {
         return result;
     }
 
+    private static void mergeListen(SQLiteDatabase db, Play play, Result result, List<Match> defer) {
+        // A later response can supply a missing Spotify ID or duration. Match the original
+        // ListenBrainz second even after a ZIP replacement has changed the stored time.
+        String second = play.ts / 1000 + "/";
+        String sql = "SELECT id,duration_kind,source,album,uri,listen_id,name_key,artist_key " +
+            "FROM plays WHERE listen_id<>'' AND listen_id GLOB ?";
+        try (Cursor c = db.rawQuery(sql, new String[]{second + "*"})) {
+            int match = -1;
+            while (c.moveToNext()) {
+                if (play.listenId.equals(c.getString(5))) {
+                    match = c.getPosition();
+                    break;
+                }
+                String uri = c.getString(4);
+                boolean same = !play.uri.isEmpty() && !uri.isEmpty() ? play.uri.equals(uri) :
+                    normalize(play.title).equals(c.getString(6)) && normalize(play.artist).equals(c.getString(7));
+                if (same) match = match == -1 ? c.getPosition() : -2;
+            }
+            if (match >= 0 && c.moveToPosition(match)) {
+                ContentValues better = new ContentValues();
+                if (c.getInt(2) == 1 && c.getInt(1) > play.durationKind) {
+                    better.put("duration_kind", play.durationKind);
+                    better.put("ms", play.ms);
+                }
+                if (c.getString(3).isEmpty() && !play.album.isEmpty()) better.put("album", play.album);
+                if (c.getString(4).isEmpty() && !play.uri.isEmpty()) {
+                    better.put("uri", play.uri);
+                    better.put("listen_id", play.listenId);
+                }
+                if (better.size() > 0) {
+                    db.update("plays", better, "id=?", new String[]{c.getString(0)});
+                    result.updated++;
+                } else result.duplicate++;
+                return;
+            }
+        }
+        Match zip = counterpart(db, play, false);
+        if (zip == null) {
+            db.insertOrThrow("plays", null, values(play, true));
+            result.added++;
+        } else if (zip.score != 0 && defer != null) {
+            zip.play = play;
+            defer.add(zip);
+        } else {
+            ContentValues link = new ContentValues();
+            link.put("listen_id", play.listenId);
+            if (zip.album.isEmpty() && !play.album.isEmpty()) link.put("album", play.album);
+            if (zip.uri.isEmpty() && !play.uri.isEmpty()) link.put("uri", play.uri);
+            db.update("plays", link, "id=?", new String[]{Long.toString(zip.id)});
+            if (link.size() > 1) result.updated++;
+            else result.duplicate++;
+        }
+    }
+
     private static final class Match {
         long id;
+        long score;
+        Play play;
         String album, uri, listenId;
     }
 
@@ -322,6 +359,7 @@ final class History extends SQLiteOpenHelper {
                 best = score;
                 match = new Match();
                 match.id = c.getLong(0);
+                match.score = score;
                 match.uri = uri;
                 match.album = c.getString(6);
                 match.listenId = c.getString(7);
@@ -334,11 +372,15 @@ final class History extends SQLiteOpenHelper {
         String nameKey = normalize(play.title);
         String artistKey = normalize(play.artist);
         long minute = Math.floorDiv(play.ts, 60000L) * 60000L;
-        String[] args = {nameKey, artistKey, Long.toString(minute), Long.toString(minute + 60000L)};
+        // Spotify can change the displayed credit or the spelling of a title
+        // between exports. An unchanged URI, time and duration identify the event.
+        String[] args = {Long.toString(minute), Long.toString(minute + 60000L),
+            nameKey, artistKey, play.uri};
         long existingId = -1;
         boolean upgrade = false;
         try (Cursor cursor = db.rawQuery("SELECT id,ts,ms,uri,album,precise,flags,reason,listen_id FROM plays " +
-            "WHERE source=0 AND name_key=? AND artist_key=? AND ts>=? AND ts<? ORDER BY precise DESC,id", args)) {
+            "WHERE source=0 AND ts>=? AND ts<? AND ((name_key=? AND artist_key=?) OR (uri<>'' AND uri=?)) " +
+            "ORDER BY precise DESC,id", args)) {
             while (cursor.moveToNext()) {
                 boolean exact = cursor.getLong(1) == play.ts;
                 boolean sameDuration = cursor.getLong(2) == play.ms;

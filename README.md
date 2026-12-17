@@ -2,14 +2,41 @@
 
 Diário musical para Android. Combine seu histórico exportado do Spotify com as escutas registradas pelo ListenBrainz e revisite artistas, faixas, álbuns e gêneros por dia, semana, mês ou ano.
 
-[Baixar Giro 3.1.0 para Android](https://github.com/pilot22751/giro/raw/refs/tags/v3.1.0/downloads/Giro.apk)
+[Baixar Giro 3.2.0 para Android](https://github.com/pilot22751/giro/raw/refs/tags/v3.2.0/downloads/Giro.apk)
+
+## Novidades no Giro 3.2
+
+- **Início** traz o ritmo de escuta, artistas em alta e acesso direto ao recap visual. Toque na data para ver o calendário de escutas. Selecione um dia com música para rever o resumo.
+- **Busca** encontra artistas, músicas e álbuns em todo o histórico pela lupa ou com `Ctrl+K`. Em **Explorar**, ordene o ranking e filtre favoritos. No Android, filtre as reproduções pela origem.
+- **Análise → Comparar** mostra quem subiu, caiu, entrou ou saiu do ranking. Alterne entre artistas, faixas e álbuns e entre minutos e reproduções. Em períodos parciais, confira o intervalo usado na comparação.
+- **Recaps → Cápsula do Tempo → Minhas fases** mostra quem liderou cada mês. Escolha um ano, encontre descobertas e faixas que ficaram mais de 90 dias sem tocar, refaça a seleção ou guarde-a com uma mensagem.
+- **Biblioteca → Meu espaço** reúne seu perfil local, um destaque fixado, os artistas da semana e uma prévia do texto para compartilhar. Dá para escrever uma opinião ao avaliar um álbum.
+- **Chat offline** responde a perguntas como “Qual foi minha maior sequência de dias ouvindo música?” e “Qual foi meu mês recorde?”.
+- **Sincronização** prioriza correspondências exatas quando há repetições próximas e reconhece uma escuta que volta com dados mais completos. A busca de capas também leva em conta edições deluxe e remasterizadas.
+
+## Como escolher a dificuldade
+
+Em **Jogos**, toque em **Escolher modo**, selecione o nível e toque em **Iniciar partida**. Cada jogo começa no **Médio** e lembra a última escolha neste dispositivo. O Blind Ranking mantém cinco posições nas categorias artistas, faixas e álbuns.
+
+| Jogo | Fácil | Médio | Difícil | Impossível |
+| --- | --- | --- | --- | --- |
+| Artista secreto | Até 2 letras por palavra e 2 pistas | Iniciais e 2 pistas | Iniciais e 1 pista | Só iniciais |
+| Mais ou menos | 5 vidas | 3 vidas | 2 vidas | 1 vida |
+| Quiz musical e Qual veio depois? | Até 2 alternativas | Até 4 | Até 5 | Até 6 |
+| Reconheça a capa | Inteira, até 2 opções | Inteira, até 4 | Recorte de 1,6×, até 5 | Recorte de 2,4×, até 6 |
+| Memória musical | 3 pares | 4 ou 6 pares | 7 pares | 8 pares |
+| Linha do tempo | Até 3 datas | Até 5 | Até 6 | Até 7 |
+| Palpite de minutos | 30%, mínimo de 3 min | 18%, mínimo de 2 min | 8%, mínimo de 1 min | Minuto exato |
+| Duelo de escutas | Diferenças grandes | Variadas | Próximas | As menores diferenças relativas |
+
+Se houver poucas músicas, datas ou imagens disponíveis, as rodadas podem ter menos alternativas ou exigir um período maior. Experimente **Tudo**. O jogo de minutos descarta dias com durações ausentes.
 
 ## O que tem no Giro
 
 - **Histórico combinado** para gráficos, rankings, recaps, jogos, chat e páginas de artistas, faixas e álbuns. A Biblioteca mostra o total por origem e a última sincronização. A faixa em andamento aparece separada quando o ListenBrainz a disponibiliza.
-- **Cápsula do Tempo** com o mesmo dia em anos anteriores, marcos no seu ranking pessoal, faixas que saíram da sua rotação e artistas recém-descobertos. Guarde uma seleção musical e uma mensagem para reabrir em 7, 30 ou 90 dias.
+- **Cápsula do Tempo** com o mesmo dia em anos anteriores, marcos no seu ranking pessoal, faixas que saíram da sua rotação e artistas recém-descobertos. Guarde uma seleção musical e uma mensagem para reabrir em 7, 30, 90 ou 365 dias.
 - **Recaps visuais** por dia, semana, mês e ano, com arquivo por calendário e compartilhamento de resumo.
-- **Oito jogos** baseados no histórico. Jogue Blind Ranking de artistas, faixas e álbuns, Quiz musical, Duelo de escutas, Reconheça a capa, Linha do tempo, Qual veio depois?, Memória musical e Palpite de minutos. Há desafios de três períodos, XP, níveis e conquistas guardados no aparelho.
+- **Dez jogos** baseados no histórico. Jogue Blind Ranking de artistas, faixas e álbuns, Quiz musical, Duelo de escutas, Reconheça a capa, Linha do tempo, Qual veio depois?, Memória musical, Palpite de minutos, Artista secreto e Mais ou menos. Há desafios de três períodos, XP, níveis e conquistas guardados no aparelho.
 - **Chat musical** com perguntas em português sobre participação, tempo ouvido, horários, álbuns, comparações entre datas e mudanças de posição nos rankings. O modo offline interpreta as consultas com regras locais. No Android, o modo NVIDIA pode interpretar e redigir respostas usando os cálculos do Giro.
 - **Artistas, faixas e álbuns** com participação no histórico, primeiras e últimas escutas, rankings, favoritos e reproduções individuais. Na Biblioteca, veja os álbuns que você avaliou.
 - **Análise** com relógio de 24 horas, mapa semanal, evolução diária e acumulada, gráficos por gênero, participação por artista e médias por dia. Os indicadores de pulos, modo aleatório e escuta offline usam os registros que incluem esses campos.
@@ -20,6 +47,12 @@ Diário musical para Android. Combine seu histórico exportado do Spotify com as
 1. Instale o APK em Android 8 ou superior com o Android System WebView atualizado.
 2. Experimente com os dados de exemplo ou abra **Biblioteca → Selecionar arquivos**.
 3. Selecione o ZIP exportado do Spotify ou os JSON de histórico comum ou estendido. O estendido inclui álbuns e indicadores de reprodução.
+
+### Usar no navegador
+
+Sirva a pasta `assets` com um servidor HTTP local. Na raiz do projeto, execute `python3 -m http.server 8000 --bind 127.0.0.1 --directory assets` e abra [o Giro local](http://127.0.0.1:8000/). Use um navegador atualizado com IndexedDB e suporte a `DecompressionStream("deflate-raw")` para ZIP compactado.
+
+Use **Importar** para escolher os JSON ou um ZIP padrão sem senha. O limite no navegador é de 64 MiB por JSON e 256 MiB de JSON descompactado por ZIP. Para ZIP64 ou arquivos divididos, selecione os JSON extraídos. O histórico fica no IndexedDB do navegador nesse endereço. Se o navegador bloquear o armazenamento, os dados novos ficam apenas na aba atual. Mantenha os originais. As integrações de sincronização do ListenBrainz e Chat com NVIDIA estão no Android.
 
 ### Atualizar pelo ListenBrainz
 
@@ -56,8 +89,8 @@ Para usar um modelo online no Android, abra **Chat → NVIDIA**, cole uma chave 
 ## Referências
 
 - [API de histórico e faixa em andamento do ListenBrainz](https://listenbrainz.readthedocs.io/en/latest/users/api/core.html) e [importador do Spotify](https://github.com/metabrainz/listenbrainz-server/blob/master/listenbrainz/listens_importer/spotify.py).
-- Nostalgia e seleção para reabrir mais tarde inspiradas por [Time Capsule](https://newsroom.spotify.com/2020-09-28/spotifys-refreshed-time-capsule-playlist-gives-listeners-a-dose-of-nostalgia/) e [Playlist in a Bottle](https://newsroom.spotify.com/2025-01-07/your-playlist-in-a-bottle-is-ready-its-time-to-unlock-the-2024-playlist-you-created/).
-- Resumos semanais para compartilhar e estatísticas por período inspirados por [Tunesimo](https://apps.apple.com/pt/app/tunesimo/id1638906106) e [stats.fm](https://stats.fm/).
+- Nostalgia e seleção para reabrir mais tarde inspiradas por [Time Capsule](https://newsroom.spotify.com/2020-09-28/spotifys-refreshed-time-capsule-playlist-gives-listeners-a-dose-of-nostalgia/), [Music Evolution](https://newsroom.spotify.com/2024-12-04/everything-you-need-to-know-about-your-music-evolution/) e [Playlist in a Bottle](https://newsroom.spotify.com/2025-01-07/your-playlist-in-a-bottle-is-ready-its-time-to-unlock-the-2024-playlist-you-created/).
+- Resumos semanais para compartilhar e estatísticas por período inspirados por [Tunesimo](https://apps.apple.com/pt/app/tunesimo/id1638906106) e [rankings do stats.fm](https://support-new.stats.fm/hc/en-us/articles/59061649002265-Top-tracks-artists-and-albums).
 - Redescoberta de faixas e artistas e coleção pessoal inspiradas por [ListenBrainz](https://listenbrainz.org/explore/) e pelas [coleções do MusicBrainz](https://musicbrainz.org/doc/Collections).
 
 ## Compilar
@@ -70,6 +103,6 @@ Instale JDK 17 ou 21, Android SDK Platform 35, Android SDK Build-Tools 35.0.0, B
 
 O APK assinado é gravado em `build/Giro.apk`. Para fazer atualizações com a mesma assinatura, mantenha a chave em local privado. O script aceita `GIRO_KEYSTORE`, `GIRO_KEY_PASSWORD_FILE` e `GIRO_KEY_ALIAS` para uma assinatura existente.
 
-Os testes dos jogos usam `node --test tests/*.test.cjs`. A suíte em `tests/android/ListenBrainzTest.java` usa JUnit 4.13.2 e Robolectric 4.14.1 com SDK 34 e respostas locais. Ela cobre migração, reimportação, escutas repetidas, duração, rastreamento da origem, falha de rede, paginação e escolha de retratos.
+Os testes de lógica, jogos e importação no navegador usam `node --test tests/*.test.cjs`. A suíte em `tests/android/` usa JUnit 4.13.2 e Robolectric 4.14.1 com SDK 34 e respostas locais. Ela cobre migração, reimportação, escutas repetidas, duração, rastreamento da origem, falha de rede, paginação e escolha de retratos.
 
 [Créditos dos retratos e da tipografia](CREDITOS.md)

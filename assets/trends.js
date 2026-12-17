@@ -69,8 +69,9 @@ function plotTimeline(root) {
   const theme=getComputedStyle(root);
   const margin=40, x=i=>points.length===1?w/2:margin+i*(w-margin-10)/(points.length-1);
   const high=Math.max(1,...points.map(p=>Math.max(p.count,Math.ceil(p.ms/60000))));
-  const scale=Math.pow(10,Math.floor(Math.log10(high)));
-  const ceiling=Math.ceil(high/scale)*scale;
+  // Three integer intervals prevent duplicate labels for a day with 1–2 listens.
+  const scale=Math.pow(10,Math.max(0,Math.floor(Math.log10(high/3))));
+  const ceiling=Math.ceil(high/(3*scale))*3*scale;
   const y=value=>h-12-value*(h-25)/ceiling;
   ctx.setLineDash([]);
   ctx.textAlign="right";

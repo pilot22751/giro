@@ -43,6 +43,9 @@ final class ListenBrainz {
     JSONObject status() throws Exception {
         return new JSONObject().put("user", prefs.getString("user", ""))
             .put("lastSync", prefs.getLong("lastSync", 0))
+            .put("through", Math.max(0, prefs.getLong("before", 0) - 1) * 1000)
+            .put("scanAdded", prefs.getInt("scanAdded", 0))
+            .put("scanUpdated", prefs.getInt("scanUpdated", 0))
             .put("more", prefs.getLong("before", 0) > 0);
     }
 
@@ -91,6 +94,10 @@ final class ListenBrainz {
         long now = System.currentTimeMillis() / 1000;
         long before = prefs.getLong("before", 0);
         long newest = prefs.getLong("newest", 0);
+        boolean continuing = before > 0;
+        long headAt = prefs.getLong("headAt", 0);
+        int accumulated = continuing ? prefs.getInt("scanAdded", 0) : 0;
+        int corrected = continuing ? prefs.getInt("scanUpdated", 0) : 0;
         long floor;
         if (before > 0) floor = prefs.getLong("floor", 1);
         else if (all) floor = 1;
@@ -102,8 +109,14 @@ final class ListenBrainz {
         floor = Math.max(1, floor);
         List<History.Play> batch = new ArrayList<>();
         int ignored = 0;
-        for (int page = 0; page < MAX_PAGES; page++) {
-            String path = "listens?count=" + PAGE + (before == 0 ? "" : "&max_ts=" + before);
+        // When a long import resumes, refresh the latest tracks too. Do not
+        // advance the original watermark for this sample: there might be more
+        // than one page of newer listens to fetch after the backfill finishes.
+        boolean refreshHead = continuing && (manual || now - headAt >= 60 || now < headAt);
+        if (!continuing || refreshHead) headAt = now;
+        for (int page = refreshHead ? -1 : 0; page < MAX_PAGES; page++) {
+            boolean sample = page < 0;
+            String path = "listens?count=" + PAGE + (sample || before == 0 ? "" : "&max_ts=" + before);
             JSONArray listens = fetch(user, path).getJSONArray("listens");
             long oldest = Long.MAX_VALUE;
             for (int i = 0; i < listens.length(); i++) {
@@ -112,11 +125,14 @@ final class ListenBrainz {
                 if (at <= 0 || at > now + 300) { ignored++; continue; }
                 oldest = Math.min(oldest, at);
                 if (at < floor) continue;
+                // A profile may play tracks on several services. Advance past
+                // the others too, or every poll re-scans their entire history.
+                if (!sample) newest = Math.max(newest, at);
                 History.Play play = parse(listen);
                 if (play == null) { ignored++; continue; }
-                newest = Math.max(newest, at);
                 batch.add(play);
             }
+            if (sample) continue;
             if (oldest < floor || listens.length() < PAGE) {
                 before = 0;
                 break;
@@ -129,7 +145,8 @@ final class ListenBrainz {
         }
         History.Result result = history.mergeListens(batch);
         SharedPreferences.Editor edit = prefs.edit().putString("user", user).putLong("before", before)
-            .putLong("floor", floor).putLong("newest", newest);
+            .putLong("floor", floor).putLong("newest", newest).putLong("headAt", headAt)
+            .putInt("scanAdded", accumulated + result.added).putInt("scanUpdated", corrected + result.updated);
         if (before == 0) {
             edit.putLong("lastSync", System.currentTimeMillis());
             // Profiles with a large history from another service should not scan it
@@ -177,18 +194,23 @@ final class ListenBrainz {
         if (uri.isEmpty()) uri = id.matches("[A-Za-z0-9]{22}") ? "spotify:track:" + id : trackUri(id);
         // A Spotify link inside mbid_mapping.url_rels does not establish the source.
         if (service.isEmpty() ? uri.isEmpty() : !service.matches("(?:spotify|(?:open[.])?spotify[.]com)")) return null;
-        if (origin.startsWith("spotify:episode:") || origin.contains("open.spotify.com/episode/")) return null;
+        if (nonTrack(origin) || nonTrack(id)) return null;
         History.Play play = new History.Play();
         play.uri = uri;
         play.title = text(meta, "track_name");
         play.album = text(meta, "release_name");
         play.artist = first(extra, "release_artist_names");
+        if (play.artist.isEmpty()) play.artist = text(extra, "release_artist_name");
         if (play.artist.isEmpty() || "Various Artists".equalsIgnoreCase(play.artist)) play.artist = first(extra, "artist_names");
         if (play.artist.isEmpty()) play.artist = text(meta, "artist_name");
         if (play.title.isEmpty() || play.artist.isEmpty()) return null;
         play.ms = extra.optLong("ms_played", -1);
         if (play.ms < 0 || play.ms > 86400000L) {
             play.ms = extra.optLong("duration_ms", -1);
+            if (play.ms <= 0 || play.ms > 86400000L) {
+                double seconds = extra.optDouble("duration", -1);
+                if (seconds > 0 && seconds <= 86400) play.ms = Math.round(seconds * 1000);
+            }
             if (play.ms <= 0 || play.ms > 86400000L) {
                 play.ms = 0;
                 play.durationKind = 2;
@@ -207,6 +229,14 @@ final class ListenBrainz {
         if (names == null || !(names.opt(0) instanceof String)) return "";
         String name = names.optString(0).trim();
         return name.length() <= 1500 ? name : "";
+    }
+
+    private static boolean nonTrack(String value) {
+        if (value.isEmpty()) return false;
+        if (value.startsWith("spotify:")) return !value.startsWith("spotify:track:");
+        return value.contains("open.spotify.com/") &&
+            (value.contains("/episode/") || value.contains("/show/") ||
+             value.contains("/chapter/") || value.contains("/audiobook/"));
     }
 
     private static String trackUri(String value) {

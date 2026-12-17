@@ -102,11 +102,11 @@ const GiroAnalytics = (() => {
     return gap>=0 ? gap : null;
   }
 
-  function quiz(model, summary, random=Math.random) {
+  function quiz(model, summary, random=Math.random, choices=4) {
     const questions=[];
     function choose(prompt, answer, options, note) {
       const distractors=[...new Set(options)].filter(v=>v!==answer);
-      if (distractors.length<2) return;
+      if (distractors.length<Math.min(2,choices-1)) return;
       const shuffle = (a) => {
         for (let at=a.length-1;at>0;at--) {
           const next=Math.floor(random()*(at+1));
@@ -114,43 +114,44 @@ const GiroAnalytics = (() => {
         }
         return a;
       };
-      questions.push({prompt,answer,options:shuffle([answer,...shuffle(distractors).slice(0,3)]),note});
+      questions.push({prompt,answer,options:shuffle([answer,...shuffle(distractors).slice(0,choices-1)]),note});
     }
     const artists=model.artists;
-    if (artists.length>2 && artists[0].count>artists[1].count) {
+    if (artists.length>=Math.min(choices,3) && artists[0].count>artists[1].count) {
       choose("Qual artista teve mais reproduções?",artists[0].name,artists.slice(1,8).map(a=>a.name),
         artists[0].count+" reproduções no período.");
     }
     const tracks=model.tracks;
-    if (tracks.length>2 && tracks[0].count>tracks[1].count) {
+    if (tracks.length>=Math.min(choices,3) && tracks[0].count>tracks[1].count) {
       const label=t=>t.name+" · "+t.sub;
       choose("Qual faixa você repetiu mais?",label(tracks[0]),tracks.slice(1,8).map(label),
         tracks[0].count+" reproduções no período.");
     }
     const minuteRank=artists.slice().sort((a,b)=>b.ms-a.ms);
-    if (minuteRank.length>2 && minuteRank[0].ms>minuteRank[1].ms) {
+    if (!model.unknown && minuteRank.length>=Math.min(choices,3) && minuteRank[0].ms>minuteRank[1].ms) {
       choose("Quem ocupou mais tempo no seu histórico?",minuteRank[0].name,minuteRank.slice(1,8).map(a=>a.name),
         Math.round(minuteRank[0].ms/60000)+" min de escuta no período.");
     }
     const hourRank=summary.hours.slice().sort((a,b)=>b.ms-a.ms);
-    if (hourRank[0].ms>hourRank[1].ms) {
+    if (!model.unknown && hourRank[0].ms>hourRank[1].ms) {
       const label=h=>String(h.i).padStart(2,"0")+"h";
       choose("Em qual horário você acumulou mais minutos?",label(hourRank[0]),hourRank.slice(1,9).map(label),
         Math.round(hourRank[0].ms/60000)+" min nesse horário.");
     }
     const genres=model.genres;
-    if (genres.length>2 && genres[0].count>genres[1].count) {
+    if (genres.length>=Math.min(choices,3) && genres[0].count>genres[1].count) {
       choose("Qual gênero teve mais reproduções classificadas?",genres[0].name,genres.slice(1,8).map(a=>a.name),
         genres[0].count+" escutas classificadas nesse gênero.");
     }
     const albums=model.albums;
-    if (albums.length>2 && albums[0].count>albums[1].count) {
-      choose("Qual álbum teve mais reproduções?",albums[0].name,albums.slice(1,8).map(album=>album.name),
+    if (albums.length>=Math.min(choices,3) && albums[0].count>albums[1].count) {
+      const label=album=>album.sub ? album.name+" · "+album.sub : album.name;
+      choose("Qual álbum teve mais reproduções?",label(albums[0]),albums.slice(1,8).map(label),
         albums[0].count+" escutas desse álbum no período.");
     }
     const dayNames=["Segunda","Terça","Quarta","Quinta","Sexta","Sábado","Domingo"];
     const days=summary.week.slice().sort((a,b)=>b.ms-a.ms);
-    if (days[0].ms>days[1].ms) {
+    if (!model.unknown && days[0].ms>days[1].ms) {
       choose("Qual dia da semana somou mais minutos?",dayNames[days[0].i],days.slice(1).map(d=>dayNames[d.i]),
         Math.round(days[0].ms/60000)+" min nesse dia da semana.");
     }

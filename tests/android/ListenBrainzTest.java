@@ -214,6 +214,121 @@ public class ListenBrainzTest {
         assertEquals(2,rows().length());
     }
 
+    @Test public void reversedFeedDoesNotAssignTheWrongReplayToAnExport() throws Exception {
+        zip(T);
+        History.Play late=ListenBrainz.parse(listen(T+8));
+        History.Play exact=ListenBrainz.parse(listen(T));
+        History.Result result=db.mergeListens(Arrays.asList(late,exact));
+        assertEquals(1,result.duplicate);
+        assertEquals(1,result.added);
+        assertEquals((T+8)*1000,rows().getJSONArray(0).getLong(0));
+        assertEquals(1,rows().getJSONArray(0).getInt(9));
+        assertEquals(T*1000,rows().getJSONArray(1).getLong(0));
+        assertEquals(126300,rows().getJSONArray(1).getInt(1));
+    }
+
+    @Test public void nearbyReplayCannotTakeACloserMatchWhenTheTimestampsDrift() throws Exception {
+        zip(T+1);
+        History.Play late=ListenBrainz.parse(listen(T+8));
+        History.Play closer=ListenBrainz.parse(listen(T));
+        db.mergeListens(Arrays.asList(late,closer));
+        assertEquals((T+8)*1000,rows().getJSONArray(0).getLong(0));
+        assertEquals(1,rows().getJSONArray(0).getInt(9));
+        assertEquals((T+1)*1000,rows().getJSONArray(1).getLong(0));
+        assertEquals(0,rows().getJSONArray(1).getInt(9));
+    }
+
+    @Test public void sameListenGainingAnIdAndAlbumIsEnrichedOnlyOnce() throws Exception {
+        JSONObject partial=listen(T);
+        partial.getJSONObject("track_metadata").remove("release_name");
+        extra(partial).remove("origin_url");
+        extra(partial).remove("duration_ms");
+        History.Play early=ListenBrainz.parse(partial);
+        History.Play full=ListenBrainz.parse(listen(T));
+        assertEquals(1,db.mergeListens(Arrays.asList(early)).added);
+        assertEquals(1,db.mergeListens(Arrays.asList(full)).updated);
+        assertEquals(1,rows().length());
+        assertEquals("Disco",rows().getJSONArray(0).getString(4));
+        assertEquals("spotify:track:"+ID,rows().getJSONArray(0).getString(5));
+        assertEquals(210000,rows().getJSONArray(0).getInt(1));
+        assertEquals(1,zip(T+1).updated);
+        assertEquals(2,db.mergeListens(Arrays.asList(early,full)).duplicate);
+        assertEquals(126300,rows().getJSONArray(0).getInt(1));
+        assertEquals(1,rows().length());
+    }
+
+    @Test public void revisedTrackCreditKeepsOneEventForTheSameSpotifyUri() throws Exception {
+        zip(T);
+        String revised=new JSONArray().put(new JSONObject().put("ts",Instant.ofEpochSecond(T).toString())
+            .put("trackName","Faixa (Remaster 2026)").put("artistName","Artista & Grupo")
+            .put("spotify_track_uri","spotify:track:"+ID).put("msPlayed",126300)).toString();
+        assertEquals(1,db.read(new ByteArrayInputStream(revised.getBytes(StandardCharsets.UTF_8))).duplicate);
+        assertEquals(1,rows().length());
+    }
+
+    @Test public void alternateMetadataUsesDurationInSecondsAndRejectsNonMusic() throws Exception {
+        JSONObject item=listen(T);
+        extra(item).remove("release_artist_names");
+        extra(item).put("release_artist_name","Artista");
+        extra(item).remove("duration_ms");
+        extra(item).put("duration",130.5);
+        History.Play parsed=ListenBrainz.parse(item);
+        assertEquals("Artista",parsed.artist);
+        assertEquals(130500,parsed.ms);
+        assertEquals(1,parsed.durationKind);
+        extra(item).put("origin_url","https://open.spotify.com/intl-pt/episode/"+ID);
+        assertNull(ListenBrainz.parse(item));
+        extra(item).put("origin_url","spotify:chapter:"+ID);
+        assertNull(ListenBrainz.parse(item));
+    }
+
+    @Test public void freshListensArriveDuringBackfillWithoutSkippingIntermediatePages() throws Exception {
+        long base=System.currentTimeMillis()/1000-86400;
+        AtomicInteger headCalls=new AtomicInteger();
+        ListenBrainz.Reader source=(user,path)->{
+            long upper;
+            if (path.contains("max_ts=")) upper=Long.parseLong(path.split("max_ts=")[1]);
+            else upper=headCalls.incrementAndGet()==1 ? base+1 : base+18001;
+            JSONArray list=new JSONArray();
+            for (long time=upper-1;time>=base-419*150 && list.length()<ListenBrainz.PAGE;time-=150) {
+                list.put(listen(time));
+            }
+            return payload(list);
+        };
+        ListenBrainz lb=new ListenBrainz(app,db,source);
+        JSONObject first=lb.sync("teste",true);
+        assertEquals(397,first.getJSONObject("status").getInt("scanAdded"));
+        assertEquals((base-396*150)*1000,first.getJSONObject("status").getLong("through"));
+        JSONObject resumed=lb.sync(null,true);
+        assertFalse(resumed.getJSONObject("status").getBoolean("more"));
+        assertEquals(520,resumed.getJSONObject("status").getInt("scanAdded"));
+        assertEquals((base+18000)*1000,rows().getJSONArray(0).getLong(0));
+        assertEquals(20,lb.sync(null,false).getInt("added"));
+        assertEquals(540,rows().length());
+    }
+
+    @Test public void nonSpotifyTrafficDoesNotForceTheSameBackfillAtEveryPoll() throws Exception {
+        long base=System.currentTimeMillis()/1000-10;
+        AtomicInteger calls=new AtomicInteger();
+        ListenBrainz lb=new ListenBrainz(app,db,(user,path)->{
+            calls.incrementAndGet();
+            long upper=path.contains("max_ts=")?Long.parseLong(path.split("max_ts=")[1]):base+1;
+            JSONArray list=new JSONArray();
+            for (int i=0;i<110 && list.length()<ListenBrainz.PAGE;i++) {
+                if (base-i*150>=upper) continue;
+                JSONObject item=listen(base-i*150);
+                if (i!=109) extra(item).put("music_service","apple.com");
+                list.put(item);
+            }
+            return payload(list);
+        });
+        assertEquals(1,lb.sync("teste",true).getInt("added"));
+        assertEquals(2,calls.get());
+        assertEquals(0,lb.sync(null,false).getInt("added"));
+        assertEquals(3,calls.get());
+        assertEquals(1,rows().length());
+    }
+
     @Test public void v2UpgradeKeepsHistoryAndCanReconcileOldRows() throws Exception {
         try (SQLiteDatabase old=app.openOrCreateDatabase("giro-history.db",0,null)) {
             old.execSQL("CREATE TABLE plays (id INTEGER PRIMARY KEY,ts INTEGER,ms INTEGER,title TEXT,artist TEXT,name_key TEXT,artist_key TEXT,album TEXT,uri TEXT,precise INTEGER,flags INTEGER,reason TEXT)");

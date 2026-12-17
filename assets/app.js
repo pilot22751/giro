@@ -21,8 +21,12 @@ const capital = (s) => s ? s.charAt(0).toLocaleUpperCase("pt-BR") + s.slice(1) :
 const plural = (n, single, many) => `${count.format(n)} ${n === 1 ? single : many}`;
 const periods = {day:"Dia", week:"Semana", month:"Mês", year:"Ano", all:"Tudo"};
 const nouns = {artists:"Artistas", tracks:"Faixas", albums:"Álbuns", genres:"Gêneros", history:"Histórico"};
+const apkUrl="https://github.com/pilot22751/giro/raw/refs/tags/v3.2.0/downloads/Giro.apk";
 const navItems = [["home","Início","home"], ["explore","Explorar","compass"], ["recap","Recaps","spark"], ["analysis","Análise","bars"], ["games","Jogos","game"], ["chat","Chat","chat"], ["library","Biblioteca","library"]];
 const paths = {
+  play:'<path fill="currentColor" stroke="none" d="M6 4.9c0-1.5 1.5-2.2 2.8-1.5l12 7.1a1.7 1.7 0 0 1 0 3l-12 7.1C7.5 21.3 6 20.6 6 19.1z"/>',
+  sound:'<path stroke-width="2.2" d="M2 10v4m4-8v12M10 3v18m4-14v10m4-12v14m4-9v4"/>',
+  people:'<circle cx="9" cy="8" r="3.5"/><path d="M2 20v-1a7 5 0 0 1 14 0v1M16 5a3.5 3.5 0 0 1 0 6.5M18 15a4 4 0 0 1 4 4v1"/>',
   disc:'<rect x="4" y="4" width="16" height="16" rx="2"/><circle cx="12" cy="12" r="4"/><circle cx="12" cy="12" r=".5"/>',
   grid:'<rect x="4" y="4" width="6" height="6" rx="1"/><rect x="14" y="4" width="6" height="6" rx="1"/><rect x="4" y="14" width="6" height="6" rx="1"/><rect x="14" y="14" width="6" height="6" rx="1"/>',
   logo: '<circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="4.4"/><circle cx="12" cy="12" r=".8"/><path d="m16 8 4.5-4.5"/>',
@@ -75,6 +79,7 @@ let generation = 0;
 let viewCache = null;
 let browserRows = [];
 let info = {total:0, min:0, max:0};
+let exploreSort="count",historySource="both",favoritesOnly=false;
 let state = {tab:"home", period:"month", at:midnight(now()), explore:"artists", query:"", limit:30, demo:localStorage.getItem("giro-demo") !== "off"};
 
 function call(action, data = {}) {
@@ -216,6 +221,7 @@ function makeModel(data) {
     }
     group.count++;
     group.ms += entry[1];
+    if (entry[10]===2) group.unknown=(group.unknown||0)+1;
     if (!group.entry[5] && entry[5]) group.entry = entry;
   }
   for (const row of data) {
@@ -281,9 +287,10 @@ function barsFor(data) {
 function nav() {
   const item = ([id,label,glyph], small) => `<button type="button" class="${small ? "bottom-nav" : "desktop-nav"} ${state.tab===id ? "active" : ""}" data-act="tab" data-v="${id}" ${state.tab===id ? 'aria-current="page"' : ""}><span>${icon(glyph)}</span>${label}</button>`;
   $("#header").innerHTML = `<div class="header-inner">
-    <button type="button" class="brand" data-act="tab" data-v="home" aria-label="Giro, início"><span class="brand-icon">${icon("logo")}</span><span><span class="brand-word">giro.</span><small>Diário musical</small></span></button>
+    <button type="button" class="brand" data-act="tab" data-v="home" aria-label="Giro, início"><span class="brand-icon">${icon("logo")}</span><span class="brand-word">giro<span>.</span></span></button>
     <div class="header-nav" aria-label="Navegação principal">${navItems.map(i=>item(i,false)).join("")}</div>
-    <div class="header-action">${native ? button("Importar","upload","pick","secondary small") : '<a class="button primary small" href="/baixar">' + icon("download") + ' Baixar APK</a>'}</div></div>`;
+    <div class="header-action">${iconButton("Buscar no histórico","search","globalSearch")}
+      ${button("Importar","upload","pick","secondary small","",importBusy)}</div></div>`;
   $("#nav").innerHTML = navItems.map(i=>item(i,true)).join("");
 }
 
@@ -299,13 +306,13 @@ function chip(label, action, value, active=false) {
 function welcome(title, text) {
   return `<div class="welcome"><div><h1>${title}</h1><p>${text}</p></div>${state.tab!=="library" && (isDemo() || info.total>0) ? `<span class="data-label ${isDemo() ? "demo" : ""}">${isDemo() ? "Dados de exemplo" : "Meu histórico"}</span>` : ""}</div>`;
 }
-function periodBar() {
+function periodBar(showNote=true) {
   return `<div class="period-box"><div class="chips" aria-label="Período">${Object.entries(periods).filter(([id]) => id!=="all" || ["explore","analysis","games"].includes(state.tab)).map(([id,label])=>chip(label,"period",id,state.period===id)).join("")}</div>
     ${state.period==="all" ? "" : `<div class="period-nav">
       ${iconButton("Período anterior","left","shift","-1")}
       <button type="button" class="date-button" aria-label="Escolher data. ${esc(spanLabel())}" data-act="date">${icon("calendar")}${esc(spanLabel(true))}</button>
       ${iconButton("Próximo período","right","shift","1",+spanFor(state.period,state.at)[0]>=+spanFor(state.period,now())[0])}
-    </div>`}</div>` + listenNote(model);
+    </div>`}</div>` + (showNote?listenNote(model):"");
 }
 function cover(label, type, row, extra="") {
   return artworkElement(label,type,row,extra);
@@ -333,7 +340,8 @@ function rankList(items, kind, dateMode=false) {
   return `<ol class="rank-list">${items.map((item,index) => {
     const i = listActions.push({type:"group",item,kind})-1;
     const sub = item.sub || (dateMode ? duration(item.ms,true) : `#${index+1}`);
-    return `<li><button type="button" class="rank-row" data-act="row" data-v="${i}">${cover(item.name,kind,item.entry)}<span class="rank-title"><strong>${esc(item.name)}</strong><small>${esc(sub)}</small></span><span class="rank-value">${count.format(item.count)}<small>${item.count===1 ? "reprodução" : "reproduções"}</small></span></button></li>`;
+    const byTime=state.tab==="explore" && exploreSort==="ms";
+    return `<li><button type="button" class="rank-row" data-act="row" data-v="${i}"><span class="rank-index">${index+1}</span>${cover(item.name,kind,item.entry)}<span class="rank-title"><strong>${esc(item.name)}</strong><small>${esc(byTime && !item.sub ? plural(item.count,"reprodução","reproduções"):sub)}</small></span><span class="rank-value">${byTime?duration(item.ms,true):count.format(item.count)}<small>${byTime?"tempo ouvido":item.count===1 ? "reprodução" : "reproduções"}</small></span></button></li>`;
   }).join("")}</ol>`;
 }
 function chart() {
@@ -352,33 +360,10 @@ function insight(glyph, color, value, description) {
 function insights(m) {
   if (!m.total) return "";
   return `<section class="section"><div class="section-head"><h2>Nas entrelinhas</h2></div><div class="insight-grid">
-    ${insight("time","",hourLabel(GiroAnalytics.most(GiroAnalytics.summarize(rows).hours).i),"Horário com mais minutos ouvidos")}
+    ${insight("time","",m.ms?hourLabel(GiroAnalytics.most(GiroAnalytics.summarize(rows).hours).i):"—","Horário com mais minutos ouvidos")}
     ${insight("repeat","green",m.tracks[0].name,`A mais repetida · ${plural(m.tracks[0].count,"reprodução","reproduções")}`)}
     ${insight("calendar","mint",plural(m.dates,"dia com música","dias com música"),"Dias com ao menos uma reprodução no período")}
   </div></section>`;
-}
-
-function home() {
-  const top = model.artists[0];
-  const time = duration(model.ms,true);
-  const headline = model.total ? `${esc(time)} <span>de música</span>` : `Gire seu <span>histórico</span>`;
-  const sub = top ? `${top.name} lidera suas escutas neste período.` : "Importe suas reproduções ou escolha outro período para explorar.";
-  return welcome("Seu diário musical","Suas escutas ao longo do tempo.") +
-    `<section class="hero"><div class="hero-copy"><span class="eyebrow">${esc(spanLabel())}</span><h2 class="hero-title">${headline}</h2><p>${esc(sub)}</p>
-      ${model.total ? button("Ver meu recap","spark","memory:recap","primary small","recap") : button("Importar histórico","upload","pick","primary small")}
-    </div></section>` +
-    periodBar() + metrics(model) +
-    `<div class="home-shortcuts">
-      <button type="button" class="home-link" data-act="memory:open">${icon("calendar")} <span><strong>Cápsula do Tempo</strong><small>Memórias do seu histórico</small></span>${icon("right")}</button>
-      <button type="button" class="home-link" data-act="tab" data-v="games">${icon("game")} <span><strong>Desafios e jogos</strong><small>Ganhe XP com suas escutas</small></span>${icon("right")}</button>
-    </div>` +
-    (model.total ? studioPanel("Escutas recentes","Últimos registros do período escolhido.",
-      `<ol class="history-list">${rows.slice(0,3).map(row=>`<li>${trackButton(row,true)}</li>`).join("")}</ol>`) +
-      photoShelf("Em repetição",model.tracks.slice(0,6),"tracks",spanLabel()) : "") +
-    (model.total ? `<div class="dashboard-grid">${chart()}<section class="panel"><div class="panel-head"><div><h2>Artistas em alta</h2><p>Por número de reproduções</p></div>
-      <button type="button" class="text-button" data-act="explore" data-v="artists">Ver todos ${icon("arrow")}</button></div>
-      ${rankList(model.artists.slice(0,3),"artists")}</section></div>${insights(model)}` :
-      `<section class="panel">${empty("Sem reproduções neste período", info.total ? "Escolha outra data para revisitar suas escutas." : "Importe um arquivo para ver suas estatísticas.", "calendar", info.max ? button("Ir para a última escuta","arrow","latest","secondary small") : "")}</section>`);
 }
 
 function explore() {
@@ -389,13 +374,17 @@ function explore() {
   return welcome("Explorar","Encontre faixas, artistas e dias que marcaram suas escutas.") + periodBar() +
     `<section class="panel"><div class="list-toolbar"><div class="chips" aria-label="Categoria">${options}</div><label class="search-box">${icon("search")}<input id="search" type="search" placeholder="Buscar" aria-label="Buscar no período" value="${esc(state.query)}"></label></div>
     <div class="panel-head"><div><h2>${nouns[state.explore]}</h2>${note}</div>${state.explore==="genres" && !isDemo() && model.artists.length ? button("Editar artistas","mic","category","secondary small","artists") : ""}</div>
+    <div class="explore-sort">${state.explore==="history" ? (!isDemo() && info.live ?
+      ["both","file","live"].map((id,i)=>chip(["Tudo","Arquivos","ListenBrainz"][i],"historySource",id,historySource===id)).join(""):"") :
+      chip("Por reproduções","exploreSort","count",exploreSort==="count")+chip("Por tempo","exploreSort","ms",exploreSort==="ms")+
+      (state.explore==="genres"?"":`<button type="button" data-act="exploreFav" class="chip ${favoritesOnly?"active":""}" aria-pressed="${favoritesOnly}">${icon("heart")} Favoritos</button>`)}</div>
     <div id="explore-results">${exploreResults()}</div></section>`;
 }
 function exploreResults() {
   const query = cleanSearch(state.query);
   const more = `<div class="dialog-actions">${button("Mostrar mais","right","more","secondary small")}</div>`;
   if (state.explore === "history") {
-    const matching = rows.filter(r => !query || cleanSearch(r.slice(2,5).join(" ")).includes(query));
+    const matching = rows.filter(r => (historySource==="both" || (r[9]===1)===(historySource==="live")) && (!query || cleanSearch(r.slice(2,5).join(" ")).includes(query)));
     if (!matching.length) return empty(query ? "Nenhuma correspondência" : "Sem reproduções", query ? "Tente outro termo." : "Escolha um período com histórico.");
     let currentDay = "";
     const list = matching.slice(0,state.limit).map(row => {
@@ -406,7 +395,10 @@ function exploreResults() {
     }).join("");
     return `<ol class="history-list">${list}</ol>${matching.length>state.limit ? more : ""}`;
   }
-  const matching = model[state.explore].filter(item => !query || cleanSearch(`${item.name} ${item.sub}`).includes(query));
+  const favorites=favoritesOnly?new Set(readMemory("collection").filter(x=>x.favorite && x.kind===state.explore).map(x=>x.item.id)):null;
+  const matching = model[state.explore].filter(item=>(!favorites || favorites.has(item.id)) && (!query || cleanSearch(`${item.name} ${item.sub}`).includes(query)));
+  if(exploreSort==="ms") matching.sort((a,b)=>b.ms-a.ms || b.count-a.count);
+  if(favoritesOnly && !matching.length) return empty("Nenhum favorito encontrado","Salve seus favoritos na página de cada artista, faixa ou álbum.","heart",button("Exibir todos",null,"exploreFav","secondary small"));
   if (!matching.length) {
     const title = query ? "Nenhuma correspondência" : `Sem ${nouns[state.explore].toLocaleLowerCase("pt-BR")} neste período`;
     const text = query ? "Tente outro termo." : state.explore==="genres" && model.total ? "Abra um artista para classificar seu gênero." : "Escolha outro período ou importe seu histórico.";
@@ -461,7 +453,7 @@ function library() {
       <li>Cadastre o endereço de retorno <span class="redirect">http://127.0.0.1:43827/callback</span>.</li>
       <li>Cole o Client ID aqui. Em modo de desenvolvimento, a conta precisa estar autorizada no painel do app e o responsável pelo app precisa ter Spotify Premium.</li>
     </ol><div class="actions">${button("Abrir painel","link","open","secondary small","dashboard")}${button("Copiar endereço","link","copy","secondary small")}</div></details>`
-    : '<p>A conexão via Spotify está disponível no app Android.</p><a class="button green small" href="/baixar">' + icon("download") + ' Baixar APK</a>';
+    : '<p>A conexão via Spotify está disponível no app Android.</p><a class="button green small" href="' + apkUrl + '">' + icon("download") + ' Baixar APK</a>';
   let nowPlaying = "";
   if (recentRows !== null && spotifyConnected) {
     const list = recentRows.map(item => {
@@ -482,7 +474,7 @@ function library() {
       <div class="actions">${pick}${exportLink}</div>
       ${importBusy ? '<div class="import-state" role="status"><span class="spinner"></span>Importando arquivos…</div>' : libraryStatus ? `<p class="import-state" role="status">${esc(libraryStatus)}</p>` : ""}
       <details class="details-block"><summary>Quais dados importar</summary><p>Na privacidade da conta Spotify, solicite o histórico estendido. Quando o ZIP chegar, importe-o aqui. Para combinar datas de várias exportações, selecione todos os arquivos. O Giro reconhece reproduções repetidas entre importações.</p>
-      <p>O histórico importado fica no dispositivo. Os gêneros podem ser preenchidos em <strong>Explorar → Artistas</strong>.</p></details>
+      <p>${native?"O histórico importado fica no dispositivo.":"Os dados ficam salvos neste navegador. Use até 64 MiB por JSON ou até 256 MiB de JSON por ZIP."} Os gêneros podem ser preenchidos em <strong>Explorar → Artistas</strong>.</p></details>
     </section>
     ${listenPanel()}
     <section class="panel library-card spotify-query"><span class="tile-icon green">${icon("spotify")}</span><h2>Spotify</h2>
@@ -548,6 +540,7 @@ function chooseTab(tab) {
     gamePreparing=null;
   }
   if (tab==="recap") archiveYear=state.at.getFullYear();
+  if(tab==="explore" && state.tab!=="explore") {favoritesOnly=false;historySource="both";exploreSort="count";}
   state.tab=tab;
   if (!["explore","analysis","chat","games"].includes(tab) && state.period==="all") state.period="month";
   state.limit=30;
@@ -568,11 +561,6 @@ function modal(title, body, actions="") {
   modalActions=listActions.slice();
   dialog.setAttribute("aria-labelledby","dialog-title");
   if (!dialog.open) dialog.showModal();
-}
-function dateModal() {
-  modal("Escolher data", `<p class="dialog-copy">Selecione um dia para abrir o período correspondente.</p>
-    <label class="field">Data<input id="jump-date" type="date" min="1970-01-01" max="${inputDate(now())}" value="${inputDate(state.at)}"></label>`,
-    button("Hoje",null,"today","secondary small") + (info.max ? button("Última escuta",null,"latest","secondary small") : "") + button("Abrir","arrow","jump","primary small"));
 }
 function matchesGroup(row, kind, id) {
   if (kind==="artists") return key(row[3])===id;
@@ -626,7 +614,12 @@ async function saveGenre() {
   const genre = $("#genres-input").value.split(";").map(x=>x.trim()).filter(Boolean).filter((x,i,a)=>a.findIndex(y=>key(x)===key(y))===i).join("; ");
   try {
     if (native) await call("saveGenre",{artist:dialogArtist.name,genre});
-    else browserRows=browserRows.map(row => key(row[3])===dialogArtist.id ? [...row.slice(0,6),genre,...row.slice(7)] : row);
+    else {
+      if(importBusy) return toast("Aguarde a importação para editar gêneros.");
+      const changed=browserRows.map(row => key(row[3])===dialogArtist.id ? [...row.slice(0,6),genre,...row.slice(7)] : row);
+      await saveBrowserRows(changed);
+      browserRows=changed;
+    }
     dialog.close();
     revision++;
     const view=entityView();
@@ -675,6 +668,7 @@ async function importDone(result) {
   await readInfo();
   revision++;
   if (info.max && (result.added || result.updated)) {
+    invalidateGame();
     state.at=midnight(new Date(info.max));
     archiveYear=state.at.getFullYear();
     entityTrail.length=0;
@@ -699,36 +693,6 @@ window.giroEvent = (name,payload) => {
   }
 };
 
-async function browserImport(files) {
-  const result={added:0,updated:0,duplicate:0,errors:0,error:""};
-  const known = new Set(browserRows.map(r=>JSON.stringify(r.slice(0,4))));
-  for (const file of files) {
-    try {
-      if (!file.name.toLowerCase().endsWith(".json")) throw new Error("Para importar ZIP, use o APK do Giro.");
-      const data=JSON.parse(await file.text());
-      if (!Array.isArray(data)) throw new Error("O JSON selecionado não contém uma lista de escutas.");
-      for (const item of data) {
-        if (!item || typeof item!=="object") continue;
-        const title = item.master_metadata_track_name || item.trackName;
-        const artist = item.master_metadata_album_artist_name || item.artistName;
-        const time = Date.parse(item.ts || (item.endTime ? item.endTime.replace(" ","T") + ":00Z" : ""));
-        const ms = Number(item.ms_played != null ? item.ms_played : item.msPlayed != null ? item.msPlayed : -1);
-        if (typeof title!=="string" || typeof artist!=="string" || !title.trim() || !artist.trim() || !Number.isFinite(time) || time<=0 || time>=4102444800000 || !Number.isFinite(ms) || ms<0 || ms>86400000) continue;
-        const row=[time,ms,title.trim(),artist.trim(), String(item.master_metadata_album_album_name || item.albumName || ""), String(item.spotify_track_uri || ""), String(item.genre || ""),
-          ["skipped","shuffle","offline"].reduce((flags,name,index)=>{
-            const bit=[1,4,16][index], value=item[name];
-            return flags | (typeof value==="boolean" ? bit*(value?3:1) : 0);
-          },0),String(item.reason_end || "")];
-        const id=JSON.stringify(row.slice(0,4));
-        if (known.has(id)) result.duplicate++;
-        else { known.add(id);browserRows.push(row);result.added++; }
-      }
-    } catch(error) { result.errors++;result.error=error.message; }
-  }
-  browserRows.sort((a,b)=>b[0]-a[0]);
-  await importDone(result);
-}
-
 async function action(name, v) {
   if (name.startsWith("studio:")) return studioAction(name.slice(7),v);
   if (name.startsWith("chat:")) return chatAction(name.slice(5),v);
@@ -739,7 +703,34 @@ async function action(name, v) {
   switch(name) {
     case "tab": chooseTab(v);break;
     case "period": state.period=v;state.limit=30;await refresh();break;
+    case "globalSearch": openSearch();break;
+    case "searchHit": {
+      const match=searchHits[Number(v)];
+      if (match) { dialog.close();entityAction(match.item,match.kind); }
+      break;
+    }
+    case "rhythm": rhythmUnit=v;render();break;
+    case "rhythmPick": highlightBar(+v);break;
+    case "calendar":
     case "date": dateModal();break;
+    case "calShift": await fillCalendar(new Date(monthCursor.getFullYear(),monthCursor.getMonth()+Number(v),1));break;
+    case "calendarDay": {
+      calendarSelection=new Date(monthCursor.getFullYear(),monthCursor.getMonth(),+v);
+      $("#jump-date").value=inputDate(calendarSelection);
+      $("#cal-body").innerHTML=calendarPanel();
+      $('#cal-body button[data-act=calendarDay][aria-pressed=true]')?.focus({preventScroll:true});
+      break;
+    }
+    case "calOpen":
+    case "calRecap": {
+      const field=$("#jump-date");
+      if (!field.value || !field.reportValidity()) return;
+      const date=new Date(field.value+"T00:00:00");
+      dialog.close();state.period="day";state.at=midnight(date);
+      if(name==="calRecap"){recapView="recap";chooseTab("recap");}
+      else {changeDate(date);window.scrollTo(0,0);}
+      break;
+    }
     case "shift": moveDate(Number(v));changeDate(state.at);break;
     case "jump": {
       const field=$("#jump-date");
@@ -766,7 +757,10 @@ async function action(name, v) {
       break;
     }
     case "explore": state.explore=v;chooseTab("explore");break;
-    case "category": state.explore=v;state.query="";state.limit=30;render();break;
+    case "category": state.explore=v;state.query="";state.limit=30;favoritesOnly=false;historySource="both";render();break;
+    case "exploreFav": favoritesOnly=!favoritesOnly;state.limit=30;render();break;
+    case "exploreSort": exploreSort=v;state.limit=30;render();break;
+    case "historySource": historySource=v;state.limit=30;render();break;
     case "more": state.limit+=30;listActions=[];$("#explore-results").innerHTML=exploreResults();hydrateArtwork();break;
     case "row": showRow(listActions[Number(v)]);break;
     case "close": dialog.close();break;
@@ -780,6 +774,7 @@ async function action(name, v) {
     }
     case "saveGenre": await saveGenre();break;
     case "pick":
+      if(importBusy) return toast("Aguarde a importação atual.");
       if (state.tab!=="library") chooseTab("library");
       if (native) await call("pick");
       else $("#browser-files").click();
@@ -805,13 +800,20 @@ async function action(name, v) {
     case "disconnect":
       await call("disconnect");spotifyConnected=false;spotifyPending=false;recentRows=null;render();toast("Conta desconectada do Giro.");break;
     case "demo":
+      invalidateGame();
       state.demo=!state.demo;localStorage.setItem("giro-demo",state.demo?"on":"off");revision++;await refresh();break;
     case "clearDialog":
-      modal("Apagar histórico local?",'<p class="dialog-copy">As reproduções e os gêneros salvos serão apagados deste dispositivo. A sincronização com o ListenBrainz será desativada.</p>',
+      if(importBusy) return toast("Aguarde a importação atual.");
+      modal("Apagar histórico local?",`<p class="dialog-copy">As reproduções e os gêneros salvos serão apagados deste dispositivo. ${native?"A sincronização com o ListenBrainz será desativada.":""} Seus favoritos, cápsulas e progresso nos jogos serão mantidos.</p>`,
         button("Cancelar",null,"close","secondary small")+button("Apagar",null,"clear","danger small"));break;
     case "clear":
+      if(importBusy) return;
       if (native) { await call("clear");resetListen(); }
-      else browserRows=[];
+      else { await clearBrowserRows();browserRows=[]; }
+      invalidateGame();
+      searchHits=[];rows=[];model=null;lifetimeMemo=null;viewCache=null;compareMemo=null;
+      chatLog.length=0;lastChatPlan=null;
+      state.at=midnight(now());
       await readInfo();
       dialog.close();
       state.demo=false;
@@ -898,6 +900,7 @@ window.giroBack=()=>{
   nav();
   main.innerHTML=loading();
   try {
+    if (!native) browserRows=await loadBrowserRows();
     await readInfo();
     if (info.max) {
       state.at=midnight(new Date(info.max));

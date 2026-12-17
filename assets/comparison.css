@@ -1,0 +1,45 @@
+/* Comparative rankings. Bar lengths share one scale across both periods. */
+.race-controls{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px}
+.race-panel .chips{gap:3px}
+.race-panel .chip{min-height:36px}
+.race-windows{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin:14px 0 10px}
+.race-windows article{padding:14px;border-radius:15px;border:1px solid var(--outline);background:var(--nav)}
+.race-windows article:last-child{background:linear-gradient(120deg,var(--selection),var(--nav));border-color:var(--outline-active)}
+.race-windows span{display:flex;align-items:center;gap:7px;color:var(--sub);font-size:.83rem;font-weight:700}
+.race-windows span:before{content:"";width:10px;height:10px;border-radius:50%;background:var(--muted)}
+.race-windows article:last-child span:before{background:var(--accent)}
+.race-windows strong{display:block;font-size:clamp(1.04rem,3.2vw,1.74rem);letter-spacing:-.04em;margin:4px 0;overflow-wrap:anywhere}
+.race-windows small,.race-note,.race-title small{color:var(--sub);font-size:.82rem}
+.race-note{margin:8px 0 12px;line-height:1.5}
+.race-panel .race-filters{gap:4px;border-top:1px solid var(--outline);padding-top:12px;display:flex}
+.race-list{margin:6px 0 12px}
+.race-line{display:grid;grid-template-columns:auto minmax(0,1fr) minmax(106px,34%);width:100%;align-items:center;gap:12px;padding:12px 0;border:none;background:transparent;text-align:left}
+.race-line+.race-line{border-top:1px solid var(--outline)}
+.race-line:hover{background:var(--surface-raised)}
+.race-line .cover{width:48px;height:48px}
+.race-title{min-width:0}
+.race-title strong,.race-title small{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.race-shift{display:flex;align-items:center;gap:7px;flex-wrap:wrap;font-size:.85rem;margin-top:4px;line-height:1.5;color:var(--sub);font-weight:700}
+.race-shift b{font-size:.78rem;color:var(--sub);font-weight:800;padding:1px 6px;border-radius:6px;background:var(--nav)}
+.race-shift .race-up,.race-shift .race-in{color:var(--accent);background:var(--selection)}
+.race-shift .race-down,.race-shift .race-out{color:#ffb7a8;background:#422b27}
+.race-values{display:grid;gap:5px;grid-template-columns:minmax(0,1fr) max-content;font-size:.85rem;font-variant-numeric:tabular-nums;text-align:right;color:var(--sub);font-weight:700;align-items:center}
+.race-values span{display:contents}
+.race-values i{display:block;min-width:0;max-width:100%;height:7px;background:var(--muted);border-radius:9px}
+.race-values span:last-child{color:var(--accent);font-weight:800}
+.race-values span:last-child i{background:var(--accent)}
+@media (max-width:540px){
+  .race-line{gap:8px;grid-template-columns:auto minmax(0,1fr) minmax(85px,30%)}
+  .race-line .cover{width:37px;height:37px}
+  .race-title strong{font-size:.94rem}
+  .race-values,.race-shift{font-size:.79rem}
+  .race-controls{gap:6px}
+  .race-windows article{padding:10px}
+  .race-panel .chip{padding-inline:9px;font-size:.8rem}
+  .race-panel .race-filters{gap:2px}
+  .race-filters .chip{flex:1 0 auto;padding-inline:3px;font-size:.77rem}
+  .race-windows small{font-size:.74rem}
+  .race-windows{gap:6px}
+  .race-shift{gap:4px}
+  .studio-subnav .chip{flex:1;padding-inline:4px}
+}

@@ -2,6 +2,10 @@
 
 const gameKinds={artists:"Artistas",tracks:"Faixas",albums:"Álbuns",mixed:"Misturado",habits:"Hábitos"};
 const gameModes={
+  secret:{name:"Artista secreto",icon:"search",text:"Decifre o título e descubra o artista. Quantas pistas você vai usar?",
+    rules:"Descubra quem canta a faixa. Na primeira partida do dia, um acerto sem pistas dá 2 XP extras. Com uma pista, dá 1 XP extra."},
+  chain:{name:"Mais ou menos",icon:"heart",text:"Acerte uma sequência de palpites antes que acabem as vidas.",
+    rules:"Compare o segundo item com o primeiro. O valor revelado vira a referência seguinte. Cada erro custa uma vida. A partida termina quando as vidas acabam ou ao concluir até 12 palpites."},
   blind:{name:"Blind Ranking",icon:"layers",text:"Posicione cinco cartas sem saber qual vem depois.",
     rules:"Escolha um lugar entre 1 e 5 para cada carta. A posição fica bloqueada quando a próxima carta aparece."},
   quiz:{name:"Quiz musical",icon:"spark",text:"Responda perguntas sobre as músicas e os hábitos que você conhece melhor.",
@@ -20,10 +24,11 @@ const gameModes={
     rules:"Use a data e o número de reproduções como pistas. Cada palpite dentro da margem de erro ganha um ponto."}
 };
 const gameGroups=[
+  {name:"Novos desafios",types:["secret","chain"]},
   {name:"Rankings e hábitos",types:["blind","duel","timeline","minutes"]},
   {name:"Memória e repertório",types:["covers","memory","session","quiz"]}
 ];
-const gameTitles={blind:"Escolha uma posição",quiz:"Quiz musical",duel:"Qual ficou à frente?",covers:"De qual álbum é a capa?",
+const gameTitles={secret:"De quem é a faixa?",chain:"Mais ou menos?",blind:"Escolha uma posição",quiz:"Quiz musical",duel:"Qual ficou à frente?",covers:"De qual álbum é a capa?",
   timeline:"Monte a ordem",session:"Qual faixa tocou em seguida?",memory:"Encontre os pares",minutes:"Quantos minutos você ouviu?"};
 const goalPeriods={day:"Hoje",week:"Esta semana",month:"Este mês"};
 let gameView="lobby";
@@ -32,8 +37,51 @@ let gameStyle="scored";
 let gameMetric="count";
 let quizMode="mixed";
 let memorySize=4;
+const gameLevels=new Map();
+const selectedLevel=()=>{
+  if (!gameLevels.has(gameView)) {
+    let stored;
+    try { stored=localStorage.getItem("giro-level-"+gameView); } catch {}
+    gameLevels.set(gameView,Object.prototype.hasOwnProperty.call(GiroGames.difficulties,stored)?stored:"medium");
+  }
+  return gameLevels.get(gameView);
+};
+
+function difficultySelector(type) {
+  if (type==="blind") return "";
+  const level=selectedLevel(), difficulty=GiroGames.difficulties[level];
+  const {choices,lives,hints,letters,pairs,dates,margin,minError,zoom}=difficulty;
+  const options="Até "+choices+" alternativas por pergunta.";
+  const details={
+    secret:(letters===2?"Até duas letras por palavra. ":"Iniciais da faixa. ")+
+      (hints?plural(hints,"pista disponível","pistas disponíveis"):"Sem pistas")+" · Até "+choices+" artistas.",
+    chain:plural(lives,"vida","vidas")+" para chegar ao fim da sequência.",
+    quiz:options,
+    session:options,
+    covers:(zoom===1?"Capa inteira. ":"Recorte ampliado "+String(zoom).replace(".",",")+"×. ")+options,
+    memory:level==="medium"?"Escolha 4 ou 6 pares.":pairs+" pares · "+(pairs*2)+" cartas.",
+    timeline:"Ordene até "+dates+" cartas de datas diferentes.",
+    minutes:margin?"Margem de "+margin+"%, com tolerância mínima de "+minError+" min.":"Acerte o minuto exato, sem margem de erro.",
+    duel:{easy:"Confrontos com diferenças grandes.",medium:"Confrontos variados.",hard:"Confrontos com valores próximos.",
+      impossible:"Os cinco confrontos mais equilibrados da seleção."}[level]
+  };
+  return `<fieldset class="game-difficulty"><legend>Dificuldade</legend>
+    <div class="difficulty-picks">${Object.entries(GiroGames.difficulties).map(([id,entry])=>
+      chip(entry.name,"games:difficulty",id,id===level)).join("")}</div>
+    <small aria-live="polite">${details[type]}</small></fieldset>`;
+}
 let activeGame=null;
 let gamePreparing=null;
+let gameGeneration=0;
+
+// ListenBrainz can add rows while a round is open. Its questions and answers
+// belong to the original snapshot, so only a user-initiated reset cancels it.
+function invalidateGame() {
+  gameGeneration++;
+  activeGame=null;
+  gamePreparing=null;
+  gameView="lobby";
+}
 
 function scoreStorage() {
   return isDemo() ? "giro-games-demo-v1" : "giro-games-v1";
@@ -45,7 +93,7 @@ function scoreData() {
 }
 
 function gameStamp() {
-  return scoreStorage()+"/"+revision;
+  return scoreStorage()+"/"+gameGeneration;
 }
 
 function recoverGame() {
@@ -68,11 +116,11 @@ function gameLobby() {
     ${isDemo() ? '<p class="studio-method">As recompensas da demonstração ficam separadas do seu histórico.</p>' : ""}
     </section>`+
     (activeGame && !activeGame.result ? `<section class="panel"><div class="panel-head"><div><h2>Partida em andamento</h2>
-      <p>${gameModes[activeGame.type].name} · ${esc(activeGame.label)}</p></div>${button("Retomar","arrow","games:resume","primary small")}</div></section>` : "")+
-    gameGroups.map(group=>`<section class="game-group"><h2>${group.name}</h2><div class="game-modes">${group.types.map(type=>{
+      <p>${gameModes[activeGame.type].name}${levelSuffix(activeGame)} · ${esc(activeGame.label)}</p></div>${button("Retomar","arrow","games:resume","primary small")}</div></section>` : "")+
+    gameGroups.map(group=>`<section class="game-group"><h2>${group.name}</h2><div class="game-modes ${group.types.length===2?"arcade-featured":""}">${group.types.map(type=>{
       const {name,icon:mark,text}=gameModes[type];
       return `<article class="game-mode game-mode-${type}"><span class="tile-icon">${icon(mark)}</span>
-        <h3>${name}</h3><p>${text}</p>${button("Escolher modo","right","games:setup","secondary small",type)}</article>`;
+        <h3>${name}</h3><p>${text}${type==="chain"&&score.bestChain?`<small class="arcade-record">Recorde · ${score.bestChain} em sequência</small>`:""}</p>${button("Escolher modo","right","games:setup","secondary small",type)}</article>`;
     }).join("")}</div></section>`).join("")+
     studioPanel("Desafios","Ganhe XP ao concluir metas de cada período.",
       `<div class="mission-board" id="game-missions" tabindex="-1">${Object.entries(goalPeriods).map(([period,label])=>`<div class="mission-group"><h3>${label}</h3>
@@ -87,26 +135,29 @@ function gameLobby() {
 
 function gameSetup() {
   const type=gameView;
-  const kindButtons=type==="quiz" || ["blind","duel","timeline","memory"].includes(type) ?
+  const kindButtons=type==="quiz" || ["blind","duel","timeline","memory","chain"].includes(type) ?
     Object.entries(gameKinds).filter(([kind])=>type==="quiz" || GiroGames.modes.includes(kind))
       .map(([kind,label])=>chip(label,"games:mode",kind,(type==="quiz"?quizMode:gameMode)===kind)).join("") : "";
   const preparing=gamePreparing?.selection===gameSelection();
   return studioPanel(gameModes[type].name,spanLabel(),
-    `<div class="game-setup"><p>${gameModes[type].rules}</p>${kindButtons?`<div class="chips" aria-label="Categoria do jogo">${kindButtons}</div>`:""}
+    `<div class="game-setup"><p>${gameModes[type].rules}</p>${difficultySelector(type)}${kindButtons?`<div class="chips" aria-label="Categoria do jogo">${kindButtons}</div>`:""}
     ${type==="blind" ? `<div class="chips" aria-label="Como classificar">
       ${chip("Adivinhar meu top","games:style","scored",gameStyle==="scored")}${chip("Por preferência","games:style","free",gameStyle==="free")}</div>`
-    : type==="duel" ? `<div class="chips" aria-label="Métrica do duelo">
+    : type==="duel" || type==="chain" ? `<div class="chips" aria-label="Métrica do duelo">
       ${chip("Reproduções","games:metric","count",gameMetric==="count")}${chip("Minutos","games:metric","ms",gameMetric==="ms")}</div>`
-    : type==="memory" ? `<div class="chips" aria-label="Tamanho do tabuleiro">
+    : type==="memory" && selectedLevel()==="medium" ? `<div class="chips" aria-label="Tamanho do tabuleiro">
       ${chip("8 cartas","games:size","4",memorySize===4)}${chip("12 cartas","games:size","6",memorySize===6)}</div>` : ""}
+    ${type==="chain" || type==="duel" ? `<small>${gameMetric==="ms" && type==="chain" ? "Os tempos são comparados em segundos inteiros." : "Apenas comparações sem empate entram no jogo."}</small>` : ""}
+    ${model.unknown && (type==="minutes" || type==="quiz" || gameMetric==="ms" && ["duel","chain"].includes(type)) ?
+      "<small>Para manter o jogo justo, o Giro ignora comparações de tempo com durações ausentes.</small>" : ""}
     <div class="actions">${button(preparing?"Preparando…":"Iniciar partida","spark","games:start","primary","",preparing)}
       ${button("Todos os jogos","left","games:lobby","secondary")}</div></div>`);
 }
 
-function quizQuestions() {
+function quizQuestions(level) {
   const stats=GiroAnalytics.summarize(rows);
-  const basics=GiroAnalytics.quiz(model,stats).map(q=>({...q,category:"habits"}));
-  const extra=GiroGames.extraQuestions(model);
+  const basics=GiroAnalytics.quiz(model,stats,Math.random,GiroGames.difficulties[level].choices).map(q=>({...q,category:"habits"}));
+  const extra=GiroGames.extraQuestions(model,Math.random,level);
   if (quizMode==="habits") return GiroGames.shuffle(basics).slice(0,10);
   if (quizMode!=="mixed") return GiroGames.shuffle(extra.filter(q=>q.category===quizMode)).slice(0,10);
   const selected=[...GiroGames.shuffle(basics).slice(0,3),...GiroGames.modes.flatMap(kind=>
@@ -120,11 +171,12 @@ async function startGame() {
   const selection=gameSelection();
   if (gamePreparing?.selection===selection) return;
   const type=gameView;
+  const level=selectedLevel(), rules=GiroGames.difficulties[level];
   const source=model[gameMode] || [];
-  const fixedMode={covers:"albums",session:"tracks",minutes:"habits"};
+  const fixedMode={secret:"artists",covers:"albums",session:"tracks",minutes:"habits"};
   const round={id:Date.now().toString(36)+"-"+Math.random().toString(36).slice(2),type,
     mode:fixedMode[type] || (type==="quiz"?quizMode:gameMode),style:gameStyle,metric:gameMetric,
-    label:spanLabel(),stamp:gameStamp(), index:0,selected:null,correct:0,result:null,
+    level:type==="blind"?null:level,label:spanLabel(),stamp:gameStamp(), index:0,selected:null,correct:0,result:null,
     slots:Array(5).fill(null),cards:[],questions:[]};
   const fallback="Escolha um período maior ou com mais reproduções.";
   let unavailable="";
@@ -132,9 +184,10 @@ async function startGame() {
     round.cards=GiroGames.deck(source);
     if (round.cards.length<5) unavailable="Este modo precisa de cinco itens diferentes. "+fallback;
   } else if (type==="memory") {
-    const cards=GiroGames.memoryDeck(source,memorySize);
+    const pairs=level==="medium" ? memorySize : rules.pairs;
+    const cards=GiroGames.memoryDeck(source,pairs);
     round.memory={cards,flips:[],matched:new Set(),mistakes:new Set(),attempts:0};
-    if (!cards.length) unavailable=`Este tabuleiro precisa de ${memorySize} itens diferentes. `+fallback;
+    if (!cards.length) unavailable=`Este tabuleiro precisa de ${pairs} itens diferentes. `+fallback;
   } else if (type==="timeline" || type==="covers") {
     const marker={selection};
     const stillStarting=()=>gamePreparing===marker && gameSelection()===selection;
@@ -144,12 +197,12 @@ async function startGame() {
       if (type==="timeline") {
         const archive=await completeHistory();
         const itemId={artists:row=>key(row[3]),tracks:GiroAnalytics.trackKey,albums:row=>`${key(row[3])}\u0001${key(row[4])}`};
-        round.timeline=GiroGames.timeline(source,archive.rows,itemId[round.mode]);
+        round.timeline=GiroGames.timeline(source,archive.rows,itemId[round.mode],Math.random,level);
         round.order=[];
         if (!round.timeline.length) unavailable="As cartas precisam de primeiras escutas em pelo menos três dias diferentes. "+fallback;
       } else {
-        round.questions=await coverQuestions(model.albums,stillStarting);
-        if (!round.questions.length) unavailable="Este jogo precisa de três títulos e pelo menos uma capa disponível. Experimente outro período ou confira a busca de imagens na Biblioteca.";
+        round.questions=await coverQuestions(model.albums,stillStarting,rules.choices);
+        if (!round.questions.length) unavailable="Este jogo precisa de pelo menos "+Math.min(3,rules.choices)+" títulos e uma capa disponível. Experimente outro período ou confira a busca de imagens na Biblioteca.";
       }
     } catch (_error) {
       unavailable="O Giro não conseguiu preparar a partida. Tente de novo.";
@@ -161,11 +214,23 @@ async function startGame() {
       return;
     }
   } else {
-    if (type==="quiz") round.questions=quizQuestions();
-    if (type==="duel") round.questions=GiroGames.duels(source,gameMetric);
-    if (type==="session") round.questions=GiroGames.sessionQuestions(rows,model.tracks,GiroAnalytics.trackKey);
-    if (type==="minutes") round.questions=GiroGames.minutesQuestions(rows);
-    if (!round.questions.length) unavailable="O recorte atual ainda tem poucos registros para essa partida. "+fallback;
+    if (type==="secret") {
+      round.questions=GiroGames.secretQuestions(model,Math.random,level);
+      round.hints=round.unassisted=round.hintBonus=0;
+      round.firstToday=!scoreData().events.some(event=>event.game==="secret" && event.day===GiroGames.day(now()));
+      if (!round.questions.length) unavailable="Escolha um período com pelo menos "+Math.min(3,rules.choices)+" artistas e faixas com títulos únicos.";
+    }
+    if (type==="chain") {
+      round.questions=GiroGames.chainQuestions(source,gameMetric);
+      round.lives=rules.lives;
+      round.chain=round.bestChain=0;
+      if (!round.questions.length) unavailable="Escolha pelo menos três itens com valores diferentes ou mude a métrica.";
+    }
+    if (type==="quiz") round.questions=quizQuestions(level);
+    if (type==="duel") round.questions=GiroGames.duels(source,gameMetric,Math.random,level);
+    if (type==="session") round.questions=GiroGames.sessionQuestions(rows,model.tracks,GiroAnalytics.trackKey,Math.random,level);
+    if (type==="minutes") round.questions=GiroGames.minutesQuestions(rows,Math.random,level);
+    if (!round.questions.length && !unavailable) unavailable="O recorte atual ainda tem poucos registros para essa partida. "+fallback;
   }
   if (unavailable) {
     render();toast(unavailable);return;
@@ -177,7 +242,7 @@ async function startGame() {
 }
 
 function gameSelection() {
-  return [state.tab,state.period,+state.at,gameView,gameMode,gameStamp()].join("/");
+  return [state.tab,state.period,+state.at,gameView,gameMode,selectedLevel(),gameStamp()].join("/");
 }
 
 function gameScreen() {
@@ -192,12 +257,16 @@ function playingCard(item, kind) {
     <div><strong>${esc(item.name)}</strong>${item.sub ? `<small>${esc(item.sub)}</small>` : ""}</div></div>`;
 }
 
+function levelSuffix(round) {
+  return round.level ? " · "+GiroGames.difficulties[round.level].name : "";
+}
+
 function gameRound(round) {
   const total=round.type==="blind" ? 5 : round.timeline?.length || (round.memory?round.memory.cards.length/2:round.questions.length);
   const header=`<div class="game-top">${button("Área de jogos","left","games:lobby","secondary small")}<span class="data-label">${esc(round.label)}</span></div>`;
   if (round.result) return header+gameResult(round);
   const countNow=round.timeline ? round.order.length : round.memory ? round.memory.matched.size : round.index+1;
-  const intro=`<div class="game-question-head"><div><span class="eyebrow">${gameModes[round.type].name} · ${gameKinds[round.mode]}</span>
+  const intro=`<div class="game-question-head"><div><span class="eyebrow">${gameModes[round.type].name} · ${gameKinds[round.mode]}${levelSuffix(round)}</span>
     <h1>${gameTitles[round.type]}</h1></div>
     <strong>${countNow}/${total}</strong></div>
     <progress class="game-progress" max="${total}" value="${countNow}" aria-label="Progresso da rodada"></progress>`;
@@ -217,26 +286,30 @@ function gameRound(round) {
   const question=round.questions[round.index];
   const answered=round.selected!==null;
   let body;
-  if (round.type==="quiz") {
+  if (round.type==="secret") body=secretRound(round,question);
+  else if (round.type==="chain") body=chainRound(round,question);
+  else if (round.type==="quiz") {
     body=`<h2>${esc(question.prompt)}</h2><div class="quiz-options">${question.options.map((option,i)=>{
       const className=answered ? option===question.answer ? "correct" : round.selected===i ? "wrong" : "" : "";
       return button(option,null,"games:answer",`quiz-choice ${className}`,String(i),answered);
     }).join("")}</div>${answered ? `<p class="quiz-note" aria-live="polite"><strong>${question.options[round.selected]===question.answer?"Acertou!":esc(question.answer)}</strong> ${esc(question.note)}</p>` : ""}`;
   } else if (round.type==="duel") {
+    const sameSecond=round.metric==="ms" && GiroGames.comparisonValue(question.options[0],"ms")===GiroGames.comparisonValue(question.options[1],"ms");
     body=`<p>${round.metric==="ms"?"Compare os minutos ouvidos.":"Compare o número de reproduções."}</p><div class="duel-options">
       ${question.options.map((item,i)=>`<button type="button" class="duel-card ${answered && i===question.answer?"correct":""} ${answered && i===round.selected && round.selected!==question.answer?"wrong":""}" data-act="games:answer" data-v="${i}" ${answered?"disabled":""}>
         ${playingCard(item,round.mode)}
-        ${answered ? `<small>${esc(round.metric==="ms"?duration(item.ms,true):plural(item.count,"reprodução","reproduções"))}</small>` : ""}
+        ${answered ? `<small>${esc(gameMetricLabel(item,round.metric,sameSecond))}</small>` : ""}
       </button>`).join("")}</div>${answered ? `<p aria-live="polite">${round.selected===question.answer?"Acertou!":esc(question.options[question.answer].name)+" ficou à frente."}</p>` : ""}`;
   } else if (round.type==="covers") body=coverRound(round,question);
   else if (round.type==="session") body=sessionRound(round,question);
   else body=estimateRound(round,question);
   return header+`<section class="game-round">${intro}${body}
-    ${answered ? button(countNow===total?"Ver resultado":"Próxima","arrow","games:next","primary") : ""}</section>`;
+    ${answered ? button(countNow===total || round.lives===0?"Ver resultado":"Próxima","arrow","games:next","primary") : ""}</section>`;
 }
 
 function finishGame(round,total) {
-  const result=GiroGames.finish(scoreData(),{id:round.id,game:round.type,mode:round.mode,correct:round.correct,total},now());
+  const result=GiroGames.finish(scoreData(),{id:round.id,game:round.type,mode:round.mode,correct:round.correct,total,
+    bestChain:round.bestChain,unassisted:round.unassisted,hintBonus:round.hintBonus},now());
   try { localStorage.setItem(scoreStorage(),JSON.stringify(result.state)); }
   catch (_error) { toast("Partida concluída. O armazenamento está indisponível para guardar o XP."); }
   round.result={...result,total};
@@ -245,9 +318,12 @@ function finishGame(round,total) {
 function gameResult(round) {
   const {earned,goals,total}=round.result;
   const ordered=round.type==="blind" ? GiroGames.placements(round.cards,round.slots) : [];
-  return `<section class="game-round game-result"><span class="eyebrow">${gameModes[round.type].name}</span>
+  return `<section class="game-round game-result"><span class="eyebrow">${gameModes[round.type].name}${levelSuffix(round)}</span>
     <h1>Partida concluída</h1>
     <div class="game-result-score"><strong>${round.type==="blind" && round.style==="free" ? "Top 5" : `${round.correct}/${total}`}</strong><span>+${earned} XP</span></div>
+    ${round.type==="chain" ? `<p class="arcade-result">${round.result.record?"Novo recorde! ":""}Melhor sequência · ${round.bestChain} · ${plural(round.lives,"vida restante","vidas restantes")}</p>`:""}
+    ${round.type==="secret" ? `<p class="arcade-result">${plural(round.unassisted,"acerto sem pistas","acertos sem pistas")}${round.result.base && round.hintBonus?" · +"+round.hintBonus+" XP de bônus incluídos":""}</p>`:""}
+    ${!earned ? '<p class="arcade-result">Você já ganhou o XP deste modo hoje. Continue jogando para cumprir desafios.</p>' : ""}
     ${round.memory ? `<p>${plural(total,"par encontrado","pares encontrados")} em ${plural(round.memory.attempts,"tentativa","tentativas")}.</p>` : ""}
     ${goals.length ? `<div class="unlock"><strong>Desafios concluídos</strong><ul>${goals.map(goal=>`<li>${goal.title} · +${goal.xp} XP</li>`).join("")}</ul></div>` : ""}
     ${ordered.length ? `<ol class="blind-slots">${ordered.map(line=>`<li><span class="slot-number">${line.place}</span>${playingCard(line.item,round.mode)}
@@ -279,6 +355,12 @@ async function gameAction(action,value) {
     case "mode":if (gameView==="quiz") quizMode=value; else gameMode=value;break;
     case "style":gameStyle=value;break;
     case "metric":gameMetric=value;break;
+    case "difficulty":
+      if (gameView==="blind" || !Object.prototype.hasOwnProperty.call(GiroGames.difficulties,value) || selectedLevel()===value) return;
+      gamePreparing=null;
+      gameLevels.set(gameView,value);
+      try { localStorage.setItem("giro-level-"+gameView,value); } catch {}
+      break;
     case "size":memorySize=Number(value);break;
     case "start":await startGame();return;
     case "again":if (!round) return;gameView=round.type;activeGame=null;break;
@@ -331,18 +413,18 @@ async function gameAction(action,value) {
     case "hide":
       if (!round?.memory || round.memory.flips.length!==2 || round.result) return;
       round.memory.flips=[];break;
-    case "answer": {
-      const i=Number(value);
-      const question=round?.questions[round.index];
-      if (!round || !question || round.result || round.selected!==null || !Number.isInteger(i) || i<0 || i>=question.options.length) return;
-      round.selected=i;
-      if (round.type==="quiz" ? question.options[i]===question.answer : i===question.answer) round.correct++;
+    case "hint":
+      if (round?.type!=="secret" || round.result || round.selected!==null || round.hints>=GiroGames.difficulties[round.level].hints) return;
+      round.hints++;break;
+    case "answer":
+      if (!round || !GiroGames.recordGuess(round,Number(value))) return;
       break;
-    }
     case "estimate": {
       if (round?.type!=="minutes" || round.selected!==null || round.result) return;
       const question=round.questions[round.index];
-      round.selected=round.estimate ?? 0;
+      const input=document.getElementById("game-exact");
+      if (input && !input.reportValidity()) return;
+      round.selected=input ? input.valueAsNumber : round.estimate ?? 0;
       round.estimateCorrect=Math.abs(question.minutes-round.selected)<=question.tolerance;
       if (round.estimateCorrect) round.correct++;
       break;
@@ -351,18 +433,23 @@ async function gameAction(action,value) {
       if (!round || round.selected===null || round.result) return;
       round.selected=null;
       round.estimate=null;
-      if (++round.index===round.questions.length) finishGame(round,round.questions.length);
+      if (round.type==="secret") round.hints=0;
+      if (++round.index===round.questions.length || round.lives===0) finishGame(round,round.index);
       break;
     case "share":
       if (!round?.result) return;
       await shareGiroText(round.type==="blind" ?
         `Meu top 5 no Giro · ${gameKinds[round.mode]}\n${round.slots.map((item,i)=>`${i+1}. ${item.name}`).join("\n")}` :
-        `${gameModes[round.type].name} no Giro · ${round.correct}/${round.result.total} acertos`);
+        `${gameModes[round.type].name} no Giro${levelSuffix(round)} · ${round.correct}/${round.result.total} acertos`);
       return;
     default:return;
   }
   render();
-  if (["place","next","lobby","setup","again","resume","confirmOrder"].includes(action) || round?.result) {
+  if (["next","lobby","setup","discard","again","resume","confirmOrder"].includes(action) || round?.result) window.scrollTo(0,0);
+  if (action==="difficulty") main.querySelector('[data-act="games:difficulty"][data-v="'+value+'"]')?.focus({preventScroll:true});
+  if (action==="hint") main.querySelector('[data-act="games:hint"], .secret-option')?.focus({preventScroll:true});
+  if (action==="answer" || action==="estimate") main.querySelector('[data-act="games:next"]')?.focus();
+  if (["place","next","lobby","setup","discard","again","resume","confirmOrder"].includes(action) || round?.result) {
     const title=main.querySelector("h1");
     if (title) { title.tabIndex=-1;title.focus({preventScroll:true}); }
   }

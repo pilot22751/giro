@@ -6,6 +6,7 @@ const activeArtwork = new Set();
 const unavailableArtwork = new Set();
 let artObserver;
 let nextAudioDbSearch = 0;
+let audioDbBackoff = 0;
 let catalogKeysBusy = false;
 
 function artRequest(kind, label, row) {
@@ -16,14 +17,18 @@ function artRequest(kind, label, row) {
   const category = kind==="artists" ? "artist" : album ? "album" : "track";
   const id = JSON.stringify([category,key(artist),category==="album" ? key(album) : category==="track" ? key(title) : ""]);
   if (!artRequests.has(id) || (!artRequests.get(id).album && album)) {
+    // A later import may fill the album missing from an older Spotify export.
+    const miss=artCatalog.get(id);
+    if (miss && !miss.pending && !miss.photo) artCatalog.delete(id);
     artRequests.set(id,{kind:category,artist,title,album});
   }
   return id;
 }
 
 function artUrl(url) {
-  if (unavailableArtwork.has(url)) return "";
+  if (typeof url!=="string" || unavailableArtwork.has(url) || url.includes("..")) return "";
   if (/^(?:__)?portraits\/[a-zA-Z0-9-]+\.jpg$/.test(url || "")) return url;
+  if (!native && !artworkEnabled()) return "";
   if (!native && /^https:\/\/coverartarchive\.org\/release-group\/[a-f0-9-]{36}\/front-250$/.test(url || "")) return url;
   if (!native && /^https:\/\/(?:r2|www)\.theaudiodb\.com\/images\/media\/(?:artist|album|track)\/[a-z0-9_./-]+$/i.test(url || "")) return url;
   return "";
@@ -101,7 +106,8 @@ function requestArt(id,retry=false) {
   const current=artCatalog.get(id);
   if (current?.pending) return current.pending;
   if (!retry && (artUrl(artInfo(id).photo) || (current?.after || 0)>Date.now())) return Promise.resolve(artInfo(id));
-  const find=native ? call("artwork",{...request,retry,cachedOnly:!artworkEnabled()}) : webArtwork(request);
+  if (retry && !native) unavailableArtwork.clear();
+  const find=native ? call("artwork",{...request,retry,cachedOnly:!artworkEnabled()}) : webArtwork(request,retry);
   const pending=find.catch(()=>({retryImage:true})).then(entry=>{
     const data={...entry,after:Date.now()+(entry.retryImage?2:15)*60*1000};
     if (artCatalog.get(id)?.pending===pending) {
@@ -139,50 +145,95 @@ function pickWebArtwork(items,field,name,idField) {
   const matches=items.filter(item=>item && GiroAnalytics.norm(item[field] || "")===normalized);
   const exact=matches.filter(item=>key(item[field])===key(name));
   const choices=exact.length?exact:matches;
-  if (!choices.length || new Set(choices.map(item=>item[idField])).size!==1) return null;
+  if (!choices.length || (choices.length>1 && (!choices[0][idField] ||
+    new Set(choices.map(item=>item[idField])).size!==1))) return null;
   return choices[0];
 }
 
 async function webAudioDb(path,query) {
+  if (Date.now()<audioDbBackoff) throw new Error("Aguarde para consultar o catálogo.");
   const wait=Math.max(0,nextAudioDbSearch-Date.now());
   nextAudioDbSearch=Date.now()+wait+2100;
   if (wait) await new Promise(resolve=>setTimeout(resolve,wait));
   if (!artworkEnabled()) return {};
+  if (Date.now()<audioDbBackoff) throw new Error("Aguarde para consultar o catálogo.");
   const controller=new AbortController();
   const timeout=setTimeout(()=>controller.abort(),7000);
   try {
     const response=await fetch(`https://www.theaudiodb.com/api/v1/json/123/${path}?${new URLSearchParams(query)}`,{signal:controller.signal,credentials:"omit",referrerPolicy:"no-referrer"});
-    if (response.status===429) nextAudioDbSearch=Date.now()+65000;
+    if (response.status===429) audioDbBackoff=Date.now()+65000;
     if (!response.ok) throw new Error("Catálogo indisponível.");
-    return response.json();
+    return await response.json();
   } finally { clearTimeout(timeout); }
 }
 
-async function webArtwork({kind,artist,title,album}) {
-  const source=(value,type,photo)=>artUrl(photo) ? {photo,provider:"TheAudioDB",source:`https://www.theaudiodb.com/${type}/${value}`} : {};
+// Only explicit edition labels qualify. Keep live versions, remixes and featured credits intact.
+function artBaseTitle(title) {
+  const match=title.trim().match(/^(.+)\s+(?:\(([^()]+)\)|\[([^\[\]]+)\]|[-–—]\s+([^()\[\]]+))$/);
+  if (!match || !GiroAnalytics.norm(match[1])) return "";
+  const edition=(match[2]||match[3]||match[4]).trim();
+  return /^(?:\d{4} )?(?:remaster(?:ed)?(?: version)?|deluxe(?: edition| version)?|super deluxe(?: edition)?|expanded edition|\d{1,3}(?:st|nd|rd|th) anniversary edition)(?: \d{4})?$/i.test(edition) ? match[1].trim() : "";
+}
+
+function webCoverArchive(id) {
+  if (!/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(id)) return {};
+  const photo=artUrl(`https://coverartarchive.org/release-group/${id}/front-250`);
+  return photo ? {photo,provider:"Cover Art Archive",source:`https://musicbrainz.org/release-group/${id}/cover-art`} : {};
+}
+
+async function webArtwork({kind,artist,title,album},retry=false) {
+  const source=(id,type,...photos)=>{
+    const photo=photos.find(url=>artUrl(url));
+    if (!photo || !/^\d{1,16}$/.test(id)) return {};
+    return {photo,provider:"TheAudioDB",source:`https://www.theaudiodb.com/${type}/${id}`};
+  };
   if (kind==="artist") {
     const result=await webAudioDb("search.php",{s:artist});
-    const selected=pickWebArtwork(result.artists,"strArtist",artist,"idArtist");
-    if (selected && artUrl(selected.strArtistThumb)) return source(selected.idArtist,"artist",selected.strArtistThumb);
-    if (!album) return {};
-    const cover=await webArtwork({kind:"album",artist,title,album});
-    return cover.photo ? {...cover,illustrates:"album"} : {};
+    const item=pickWebArtwork(result.artists,"strArtist",artist,"idArtist");
+    if (item) {
+      const portrait=source(item.idArtist,"artist",item.strArtistThumb,item.strArtistWideThumb);
+      if (portrait.photo) return portrait;
+    }
+    if (!album && !title) return {};
+    const cover=await requestArt(artRequest("tracks",title,[0,0,title,artist,album]),retry);
+    return cover.photo ? {...cover,illustrates:"album"} : cover;
   }
-  if (kind==="track" && !album) {
-    const result=await webAudioDb("searchtrack.php",{s:artist,t:title});
-    const selected=pickWebArtwork(result.track?.filter(item=>item && GiroAnalytics.norm(item.strArtist || "")===GiroAnalytics.norm(artist)),"strTrack",title,"idAlbum");
-    album=selected?.strAlbum || "";
+  const credits=items=>Array.isArray(items) ? items.filter(item=>item &&
+    GiroAnalytics.norm(item.strArtist || "")===GiroAnalytics.norm(artist)) : [];
+  const track=kind==="track" && !album;
+  const name=track ? title : album;
+  for (const query of [name,artBaseTitle(name)]) {
+    if (!query) continue;
+    const edition=query===name ? (track?"catalog":"album") : "base";
+    if (track) {
+      const result=await webAudioDb("searchtrack.php",{s:artist,t:query});
+      const item=pickWebArtwork(credits(result.track),"strTrack",query,"idAlbum");
+      if (!item) continue;
+      const single=source(item.idTrack,"track",item.strTrackThumb);
+      if (single.photo) return {...single,edition};
+      // Look up the album once, even if different tracks point at it on this page.
+      const cover=item.strAlbum ? await requestArt(artRequest("albums",item.strAlbum,[0,0,title,artist,item.strAlbum]),retry) : {};
+      if (cover.photo) return {...cover,edition:cover.edition==="base"?"base":edition};
+      const archive=webCoverArchive(item.strMusicBrainzAlbumID);
+      if (archive.photo) return {...archive,edition};
+      if (cover.retryImage) return cover;
+    } else {
+      const result=await webAudioDb("searchalbum.php",{s:artist,a:query});
+      const item=pickWebArtwork(credits(result.album),"strAlbum",query,"idAlbum");
+      if (!item) continue;
+      const image=source(item.idAlbum,"album",item.strAlbumThumb,item.strAlbumThumbHQ);
+      if (image.photo) return {...image,edition};
+      const archive=webCoverArchive(item.strMusicBrainzID);
+      if (archive.photo) return {...archive,edition};
+    }
   }
-  if (!album) return {};
-  const result=await webAudioDb("searchalbum.php",{s:artist,a:album});
-  const matches=result.album?.filter(item=>item && GiroAnalytics.norm(item.strArtist || "")===GiroAnalytics.norm(artist));
-  const selected=pickWebArtwork(matches,"strAlbum",album,"idAlbum");
-  return selected ? source(selected.idAlbum,"album",selected.strAlbumThumb || selected.strAlbumThumbHQ) : {};
+  return {};
 }
 
 function artworkCredit(info) {
   if (!artUrl(info.photo)) return '<p class="studio-method">Ilustração do Giro enquanto a imagem do catálogo não está disponível.</p>';
-  const label=info.illustrates==="album" ? "Capa do repertório" : info.edition==="catalog" ? "Capa de uma edição da faixa" :
+  const label=info.illustrates==="album" ? "Capa do repertório" : info.edition==="base" ? "Capa de outra edição" :
+    info.edition==="catalog" ? "Capa de uma edição da faixa" :
     info.credit ? [info.credit,info.license].filter(Boolean).join(" · ") : "";
   return `<div class="source-credit">${label ? `<span>${esc(label)}</span>` : ""}
     ${info.source ? button(info.provider || "Fonte da imagem","link","catalogLink","quiet small",info.source) : ""}
@@ -224,10 +275,14 @@ async function saveArtworkKeys(form) {
 
 document.addEventListener("error",event=>{
   if (event.target instanceof HTMLImageElement && event.target.classList.contains("art-image")) {
-    unavailableArtwork.add(event.target.getAttribute("src"));
+    const failed=event.target.getAttribute("src");
+    const firstFailure=!unavailableArtwork.has(failed);
+    unavailableArtwork.add(failed);
     event.target.hidden=true;
-    if (!native) {
+    if (!native && firstFailure && artworkEnabled()) {
       const node=event.target.closest("[data-art]");
+      const entry=artCatalog.get(node?.dataset.art);
+      if (entry?.photo===failed) entry.after=0;
       if (node && node.dataset.inView!=="no") {
         node.dataset.inView="yes";
         nextArtwork();
@@ -235,3 +290,10 @@ document.addEventListener("error",event=>{
     }
   }
 },true);
+
+// Failed requests made while offline should not hide artwork until the next app launch.
+window.addEventListener("online",()=>{
+  unavailableArtwork.clear();
+  for (const [id,value] of artCatalog) if (value.retryImage && !value.photo) artCatalog.delete(id);
+  hydrateArtwork();
+});

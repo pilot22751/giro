@@ -23,9 +23,12 @@ function regexMatches(value, pattern) {
 function parseQuestion(question, archive) {
   const text=GiroAnalytics.norm(question);
   const has=(re)=>re.test(text);
-  const yearMatch=text.match(/\b(19[7-9]\d|20\d\d)\b/);
+  const rolling=text.match(/\bultimos? (\d{1,4}) dias?\b/);
+  const dates=chatDates(question);
+  const invalidDate=regexMatches(question,/\b\d{1,2}\/\d{1,2}\/\d{4}\b/g).length!==dates.length;
+  const yearMatch=text.replace(/\bthe 1975\b/g,"").match(/\b(19[7-9]\d|20\d\d)\b/);
   const monthIndex=MONTHS.findIndex(month=>new RegExp("\\b(?:em|durante|mes de|mes passado de|de) "+month+"\\b").test(text));
-  const period=yearMatch || monthIndex>=0 ? "date"
+  const period=rolling?"rolling":yearMatch || monthIndex>=0 ? "date"
     : has(/\bontem\b/)? "yesterday" : has(/\bhoje\b/)? "today"
     : has(/\b(semana passada|ultima semana)\b/)? "week_last"
     : has(/\b(mes passado|ultimo mes)\b/)? "month_last"
@@ -39,15 +42,22 @@ function parseQuestion(question, archive) {
   const ranking=/\b(top|ranking|mais ouvi|mais ouvidos|mais ouvidas|maior numero|mais tocadas|mais tocados|mais tocou|principais|o que mais|quem eu mais|mais tempo ouvi|mais escutei)\b/;
   let metric="unsupported";
   if (has(/\b(global|no mundo|seguidores|followers|entre os primeiros|primeiras pessoas|primeiros ouvintes)\b/)) metric="global";
+  else if (invalidDate || rolling && Number(rolling[1])===0) metric="invalidDate";
+  else if (has(/\b(maior pausa|maior hiato|maior intervalo|mais tempo sem|maior tempo sem|mais dias sem|recorde sem)\b/)) metric="break";
+  else if (has(/\b(voltou|voltaram|voltei|redescobri|retornos?)\b/)) metric="returns";
   else if (has(/\b(descobri|descobertas|conheci|comecei a ouvir)\b/) && !has(/\b(quando|primeira vez)\b/)) metric="discovery";
-  else if (has(/\b(voltou|voltaram|voltei a ouvir|redescobri)\b/)) metric="returns";
   else if (has(/\b(subiu|caiu|subiram|cairam|alta|virada|mudou|mudaram|posicao|posicoes|lugar|saltou)\b/) && (kind!=="any" || has(/\b(ranking|semanas?|top)\b/))) metric="movement";
   else if (has(/\b(como mudou|mudancas|o que mudou|insights?|novidades)\b/)) metric="movement";
   else if (has(/\b(artistas?|faixas?|albuns?)\b/) && has(/\b(cada semana|por semana|semana a semana)\b/)) metric="uniqueWeeks";
-  else if (has(/\b(compare|comparar|versus|contra|diferenca|vs)\b/)) metric="compare";
-  else if (has(/\b(que horas|qual hora|horario|horarios|pico de escuta|hora do dia)\b/)) metric="busyHour";
+  else if (has(/\b(compare|comparar|versus|contra|diferenca|vs|quem (eu )?ouvi mais)\b/)) metric="compare";
+  else if (has(/\b(dia da semana|dias da semana)\b/)) metric="busyWeekday";
+  else if (has(/\b(dia recorde|recorde diario|dia (que |em que |com )?mais|dia (que |em que )?eu mais|qual foi o dia (que |em que )?ouvi mais)\b/)) metric="busyDay";
+  else if (has(/\b(mes recorde|recorde mensal|mes (que |em que |com )?mais|mes (que |em que )?eu mais|qual foi o mes (que |em que )?ouvi mais)\b/)) metric="busyMonth";
+  else if (has(/\b(modo aleatorio|aleatorio|shuffle)\b/)) metric="shuffleRate";
+  else if (has(/\b(offline|sem internet)\b/)) metric="offlineRate";
+  else if (has(/\b(que horas|qual hora|qual foi a hora|em que hora|horario|horarios|pico de escuta|hora do dia)\b/)) metric="busyHour";
   else if (has(/\b(taxa de pulos|taxa de pulo|pulei|puladas|pulos|skips)\b/)) metric="skipRate";
-  else if (has(/\b(sequencia|dias seguidos|streak)\b/)) metric="streak";
+  else if (has(/\b(sequencia|dias seguidos|dias consecutivos|streak)\b/)) metric="streak";
   else if (has(/\b(quantos dias|dias ativos|dias com musica)\b/)) metric="activeDays";
   else if (has(/\b(primeira vez|primeira escuta|primeiro registro|quando comecei)\b/)) metric="first";
   else if (has(/\b(ultima vez|ultima escuta|ultimo registro)\b/)) metric="last";
@@ -61,22 +71,32 @@ function parseQuestion(question, archive) {
   const amount=text.match(/\btop\s+(\d{1,2})\b/);
   let terms=explicit;
   if (!terms.length && archive) terms=findChatNames(text,archive.model,kind);
-  const targetHint=/\b(?:de|do|da|para) (?:artista )?(.+?)(?: (?:em|no|na|neste|nesse|este|essa|hoje|ontem)\b|$)/g;
-  const matchTerms=regexMatches(text,targetHint).map(match=>match[1].trim())
+  if (has(/\b(quem|qual)\b/) && has(/\b(mais ouvi|ouvi mais|mais escutei|escutei mais)\b/)) {
+    if (terms.length===2 && has(/\bou\b/)) metric="compare";
+    else if (metric==="compare" && !has(/\b(compare|versus|vs)\b/)) metric="topArtists";
+  }
+  if (terms.length===1 && metric==="compare" && !dates.length && period==="all" && has(/\b(vs|contra|versus|ou)\b/)) {
+    metric="missingComparison";
+  }
+  const targetHint=/\b(?:de|do|da|para) (?:artista )?(.+?)(?: (?:em|no|na|nos|nas|neste|nesse|este|essa|hoje|ontem|entre)\b|$)/g;
+  const matchTerms=dates.length ? [] : regexMatches(text,targetHint).map(match=>match[1].trim())
     .filter(part=>part && !/^(?:streams|escuta|escutas|escutar|tempo|reproducao|reproducoes|minutos|horas|musica|vezes|total|tudo|historico|meu historico|artistas|faixas|generos|dias|pulos|reproducao em)$/.test(part)
       && !MONTHS.includes(part) && !/^(?:20\d\d|um ano|uma semana|segunda|terca|quarta|quinta|sexta|sabado|domingo)$/.test(part));
   if (!terms.length && matchTerms.length && ["share","first","last","minutes","streams"].includes(metric)) {
     terms=[matchTerms[matchTerms.length-1]];
   }
+  const threshold=text.match(/\b(?:apos|depois de|pelo menos|mais de) (\d{1,4}) dias?\b/);
+  const minBreak=threshold ? Math.max(1,Number(threshold[1])+(threshold[0].startsWith("mais de")?1:0)) : 90;
   const scope=period==="all" && ["discovery","returns"].includes(metric) && !has(/\b(todo o historico|desde o comeco|desde sempre)\b/)?"rolling":period;
   const plan={metric,basis,kind,period:scope,terms:terms.slice(0,2),year:yearMatch?Number(yearMatch[1]):0,
-    month:monthIndex+1,limit:amount?Math.min(20,Math.max(1,Number(amount[1]))):5, dates:chatDates(question)};
+    month:monthIndex+1,limit:amount?Math.min(20,Math.max(1,Number(amount[1]))):5, dates,days:rolling?Number(rolling[1]):28,minBreak};
   if (lastChatPlan && /^(e |e$|agora |nesse caso )/.test(text) && (period!=="all" || terms.length || metric!=="unsupported")) {
     if (metric==="unsupported") { plan.metric=lastChatPlan.metric;plan.basis=lastChatPlan.basis; }
-    if (period==="all" && plan.dates.length<2) {
-      Object.assign(plan,{period:lastChatPlan.period,year:lastChatPlan.year,month:lastChatPlan.month,dates:lastChatPlan.dates});
+    if (!threshold) plan.minBreak=lastChatPlan.minBreak || 90;
+    if (period==="all" && !dates.length && !has(/\b(todo o historico|historico completo|desde sempre)\b/)) {
+      Object.assign(plan,{period:lastChatPlan.period,year:lastChatPlan.year,month:lastChatPlan.month,dates:lastChatPlan.dates,days:lastChatPlan.days});
     }
-    if (!plan.terms.length) plan.terms=lastChatPlan.terms;
+    if (!plan.terms.length && (metric==="unsupported" || !plan.metric.startsWith("top"))) plan.terms=lastChatPlan.terms;
     if (kind==="any") plan.kind=lastChatPlan.kind;
   }
   return plan;
@@ -113,6 +133,10 @@ function findChatNames(text, archive, kind) {
 }
 
 function chatRange(plan, reference=now()) {
+  if (plan.dates.length===2) {
+    const [start,last]=plan.dates.slice().sort((a,b)=>a-b);
+    return {span:[start,daysLater(last,1)],label:fullDay.format(start)+" a "+fullDay.format(last),period:"interval",anchor:start};
+  }
   if (plan.dates.length===1) {
     const [anchor]=plan.dates;
     return {span:spanFor("day",anchor),label:fullDay.format(anchor),period:"day",anchor};
@@ -127,7 +151,8 @@ function chatRange(plan, reference=now()) {
   if (plan.period==="chosen") return {span:spanFor(state.period,state.at),label:spanLabel(),period:state.period,anchor:state.at};
   if (plan.period==="rolling") {
     const day=midnight(reference);
-    return {span:[daysLater(day,-27),daysLater(day,1)],label:"Últimos 28 dias",period:"rolling",anchor:day};
+    const days=plan.days || 28;
+    return {span:[daysLater(day,1-days),daysLater(day,1)],label:days===1?"Hoje":`Últimos ${days} dias`,period:"rolling",anchor:day};
   }
   const byPeriod={today:"day",yesterday:"day",week:"week",week_last:"week",month:"month",month_last:"month",year:"year",year_last:"year",all:"all"};
   let anchor=reference;
@@ -155,7 +180,78 @@ function chatLookup(term, archive, kind) {
   return match;
 }
 
+// Calendar boundaries use the local date, including 23- and 25-hour days.
+function listeningDay(at) {
+  const d=new Date(at);
+  return Date.UTC(d.getFullYear(),d.getMonth(),d.getDate())/86400000;
+}
+
+function previousChatSpan(period) {
+  const [start,end]=period.span;
+  if (period.period==="interval" || period.period==="rolling") {
+    return [daysLater(start,listeningDay(start)-listeningDay(end)),start];
+  }
+  return spanFor(period.period,daysLater(start,-1));
+}
+
+function timeCaveat(rows) {
+  const parts=[];
+  let estimated=0, unknown=0;
+  for (const row of rows) {
+    if (row[10]===1) estimated++;
+    if (row[10]===2) unknown++;
+  }
+  if (estimated) parts.push(plural(estimated,"duração estimada","durações estimadas"));
+  if (unknown) parts.push(plural(unknown,"escuta sem duração","escutas sem duração"));
+  return parts.length?"\n"+capital(parts.join(" e "))+" no recorte.":"";
+}
+
+function chatContinuity(rows,metric) {
+  const dates=new Map();
+  for (const row of rows) dates.set(listeningDay(row[0]),row[0]);
+  const days=[...dates.keys()].sort((a,b)=>a-b);
+  let start=days[0], longest=1, end=days[0], pause=0, resumed=0;
+  for (let i=1;i<days.length;i++) {
+    const day=days[i], skipped=day-days[i-1]-1;
+    if (skipped>pause) { pause=skipped;resumed=day; }
+    if (skipped>0) start=day;
+    if (day-start+1>longest) { longest=day-start+1;end=day; }
+  }
+  const date=day=>fullDay.format(dates.get(day));
+  if (metric==="break") {
+    if (days.length<2) return "Preciso de escutas em pelo menos dois dias para calcular a maior pausa.";
+    return pause ? `Entre ${date(resumed-pause-1)} e ${date(resumed)}, houve ${plural(pause,"dia inteiro","dias inteiros")} sem escutas registradas. Foi a maior pausa do período.`
+      : "Você tem escutas em todos os dias entre o primeiro e o último registro desse período.";
+  }
+  return longest===1 ? "Não encontrei dois dias consecutivos com registros nesse recorte." :
+    `A maior sequência foi de ${plural(longest,"dia seguido","dias seguidos")}, de ${date(end-longest+1)} a ${date(end)}.`;
+}
+
+function activityBuckets(stats,rows,metric) {
+  if (metric==="busyWeekday") return stats.week;
+  if (metric==="busyMonth") return stats.months;
+  if (metric==="busyHour") return stats.hours;
+  const days=new Map();
+  for (const row of rows) {
+    const id=listeningDay(row[0]);
+    const day=days.get(id) || {at:row[0],ms:0,count:0};
+    day.ms+=row[1];
+    day.count++;
+    days.set(id,day);
+  }
+  return [...days.values()];
+}
+
+function activityLabel(entry,metric) {
+  if (metric==="busyWeekday") return ["às segundas","às terças","às quartas","às quintas","às sextas","aos sábados","aos domingos"][entry.i];
+  if (metric==="busyMonth") return "em "+longMonth.format(entry.at);
+  if (metric==="busyDay") return "em "+fullDay.format(entry.at);
+  return `entre ${hourLabel(entry.i)} e ${hourLabel((entry.i+1)%24)}`;
+}
+
 function chatAnswer(plan, archive, question) {
+  if (plan.metric==="missingComparison") return {text:"Consegui identificar só um dos itens. Tente usar os dois nomes entre aspas, como “Radiohead” e “Beyoncé”."};
+  if (plan.metric==="invalidDate") return {text:"Confira o intervalo. Use até duas datas válidas, como 01/04/2026 e 30/04/2026, ou um período como “últimos 7 dias”."};
   if (plan.metric==="movement") return chatMovement(plan,archive,question);
   const period=chatRange(plan);
   if (plan.metric==="global") return {text:"Seu ZIP do Spotify traz o histórico da sua conta. Para verificar uma posição entre todos os ouvintes, seria preciso ter os dados do Spotify sobre outras contas. Posso localizar sua primeira reprodução e comparar com a data de lançamento quando ela estiver no catálogo."};
@@ -169,7 +265,13 @@ function chatAnswer(plan, archive, question) {
   if (plan.metric==="unsupported") return {text:"Posso calcular coisas do seu histórico, como participação de um artista, minutos por horário, rankings, pulos e primeiras escutas. Pergunte, por exemplo, “qual foi meu top 5 de artistas no mês passado?”.",period:period.label};
   const lookup=plan.terms.map(term=>{
     const matches=chatLookup(term,archive,plan.kind);
-    return matches.length || !plan.metric.startsWith("top") ? matches : chatLookup(term,archive,"any");
+    if (matches.length) return matches;
+    // In “quantas faixas diferentes de SZA?”, the requested unit is a track
+    // while the filter is an artist.
+    if (["track","album"].includes(plan.kind) && ["unique","uniqueWeeks","streams","minutes","share"].includes(plan.metric)) {
+      return chatLookup(term,archive,"artist");
+    }
+    return plan.metric.startsWith("top") ? chatLookup(term,archive,"any") : [];
   });
   const multi=lookup.find(items=>items.length>1);
   if (multi) return {text:`Encontrei mais de um item com esse nome. Qual você quer?\n${multi.slice(0,4).map(x=>"• "+x.label).join("\n")}`,period:period.label};
@@ -178,38 +280,67 @@ function chatAnswer(plan, archive, question) {
   const subject=item?item.label:"Você";
   const scope=item?data.filter(row=>matchesGroup(row,item.category,item.item.id)):data;
   if (invalid!==-1) return noMatch(plan.terms[invalid]);
-  if (["share","first","last"].includes(plan.metric) && !item && plan.metric==="share") {
+  const links=item && item.category!=="genres"?[{item:item.item,kind:item.category}]:[];
+  if (plan.metric==="share" && !item) {
     return {text:"De qual artista, faixa ou gênero? Experimente “qual a porcentagem de streams de Billie Eilish?”.",period:period.label};
   }
+  if (plan.metric==="share" && plan.basis==="minutes" && scope.length && scope.every(row=>row[10]===2)) {
+    return {text:"Faltam durações para calcular a participação por tempo. Tente perguntar pela porcentagem de reproduções.",period:period.label,links};
+  }
   if (plan.metric==="share" && denominator===0) return {text:"Não há escuta registrada para calcular a participação nesse recorte.",period:period.label};
-  if (plan.metric==="share") return {text:`${subject} representa ${pct(measured(scope),denominator)} do período. São ${human(measured(scope))} de um total de ${human(denominator)}.`,period:period.label};
+  if (plan.metric==="share") return {text:`${subject} representa ${pct(measured(scope),denominator)} do período. São ${human(measured(scope))} de um total de ${human(denominator)}.${plan.basis==="minutes"?timeCaveat(data):""}`,period:period.label,links};
   if (plan.metric==="streams") return {text:item?`${subject} teve ${plural(scope.length,"reprodução","reproduções")}.`:`Você registrou ${plural(scope.length,"reprodução","reproduções")}.`,period:period.label};
   if (plan.metric==="minutes") {
     const time=scope.reduce((n,row)=>n+row[1],0);
-    return {text:item?`Você ouviu ${subject} por ${duration(time,true)} em ${plural(scope.length,"reprodução","reproduções")}.`:`Você acumulou ${duration(time,true)} em ${plural(scope.length,"reprodução","reproduções")}.`,period:period.label};
+    const label=item?`Você ouviu ${subject} por`:"Você acumulou";
+    if (scope.length && scope.every(row=>row[10]===2)) return {text:"As escutas desse recorte não têm duração informada.",period:period.label,links};
+    return {text:`${label} ${duration(time,true)} em ${plural(scope.length,"reprodução","reproduções")}.${timeCaveat(scope)}`,period:period.label,links};
   }
   if (plan.metric.startsWith("top")) {
     const category={topArtists:"artists",topTracks:"tracks",topAlbums:"albums",topGenres:"genres"}[plan.metric];
     if (!category) return {text:"Escolha uma categoria de ranking.",period:period.label};
     const accum=makeModel(scope)[category], order=plan.basis==="minutes"?"ms":"count";
-    const list=accum.slice().sort((a,b)=>b[order]-a[order] || b.count-a.count).slice(0,plan.limit);
-    return {text:list.length ? list.map((entry,i)=>`${i+1}. ${entry.name}${entry.sub?" · "+entry.sub:""} — ${human(entry[order])}`).join("\n") : "Não há dados para esse ranking neste período.",period:period.label,
+    if (order==="ms" && scope.length && scope.every(row=>row[10]===2)) return {text:"Sem durações registradas para montar o ranking por tempo.",period:period.label};
+    const list=accum.filter(entry=>order!=="ms" || entry.unknown!==entry.count)
+      .sort((a,b)=>b[order]-a[order] || b.count-a.count).slice(0,plan.limit);
+    return {text:list.length ? list.map((entry,i)=>`${i+1}. ${entry.name}${entry.sub?" · "+entry.sub:""} — ${human(entry[order])}`).join("\n")+(order==="ms"?timeCaveat(scope):"") : "Não há dados para esse ranking neste período.",period:period.label,
       links:list.slice(0,3).filter(()=>category!=="genres").map(entry=>({item:entry,kind:category}))};
   }
   if (plan.metric==="compare") {
+    if (plan.dates.length===2 && !lookup[1]) {
+      const dates=plan.dates.slice().sort((a,b)=>a-b);
+      const [first,second]=dates.map(date=>scope.filter(row=>listeningDay(row[0])===listeningDay(date)));
+      if (plan.basis==="minutes" && [first,second].some(group=>group.length && group.every(row=>row[10]===2))) {
+        return {text:"Faltam durações para comparar os dois dias. Tente comparar as reproduções.",period:period.label};
+      }
+      const a=measured(first), b=measured(second);
+      const caveat=plan.basis==="minutes"?timeCaveat([...first,...second]):"";
+      const diff=a===b?"Os dois dias empataram.":`No segundo dia houve ${human(Math.abs(b-a))} a ${b>a?"mais":"menos"}.`;
+      return {text:`Em ${fullDay.format(dates[0])} houve ${human(a)} e em ${fullDay.format(dates[1])}, ${human(b)}. ${diff}${caveat}`,period:period.label,links};
+    }
     const other=lookup[1] && lookup[1][0];
     if (item && other) {
       const a=measured(scope);
-      const b=measured(data.filter(row=>matchesGroup(row,other.category,other.item.id)));
+      const otherRows=data.filter(row=>matchesGroup(row,other.category,other.item.id));
+      const b=measured(otherRows);
+      if (plan.basis==="minutes" && [scope,otherRows].some(group=>group.length && group.every(row=>row[10]===2))) {
+        return {text:"Faltam durações para comparar os dois itens. Tente comparar as reproduções.",period:period.label};
+      }
       const lead=a===b?"Empate.":`${a>b?item.label:other.label} ficou à frente por ${human(Math.abs(a-b))}.`;
-      return {text:`${item.label}: ${human(a)}.\n${other.label}: ${human(b)}.\n${lead}`,period:period.label};
+      const caveat=plan.basis==="minutes"?timeCaveat([...scope,...otherRows]):"";
+      if (other.category!=="genres") links.push({item:other.item,kind:other.category});
+      return {text:`${item.label} teve ${human(a)}.\n${other.label} teve ${human(b)}.\n${lead}${caveat}`,period:period.label,links};
     }
     if (period.period!=="all") {
-      const [from,to]=spanFor(period.period,daysLater(start,-1));
+      const [from,to]=previousChatSpan(period);
       const previous=archive.rows.filter(row=>row[0]>=+from && row[0]<+to && (!item || matchesGroup(row,item.category,item.item.id)));
       const a=measured(scope), b=measured(previous);
+      if (plan.basis==="minutes" && [scope,previous].some(group=>group.length && group.every(row=>row[10]===2))) {
+        return {text:"Faltam durações para comparar esses períodos. Tente comparar as reproduções.",period:period.label};
+      }
       const verb=a===b?"O total ficou igual.":`Foram ${human(Math.abs(a-b))} a ${a>b?"mais":"menos"}.`;
-      return {text:`Neste período: ${human(a)}.\nNo período anterior: ${human(b)}.\n${verb}`,period:period.label};
+      const caveat=plan.basis==="minutes"?timeCaveat([...scope,...previous]):"";
+      return {text:`Neste período foram ${human(a)}.\nNo anterior, ${human(b)}.\n${verb}${caveat}`,period:period.label,links};
     }
     return {text:"Diga dois artistas ou indique um período. Por exemplo, “compare SZA e Beyoncé” ou “compare este mês com o anterior”.",period:period.label};
   }
@@ -231,13 +362,28 @@ function chatAnswer(plan, archive, question) {
       recent.map(([at,items])=>`${compareDates([new Date(at),daysLater(new Date(at),7)])}: ${items.size} ${label}`).join("\n")
       : "Não encontrei semanas com escutas nesse recorte.",period:period.label};
   }
+  if (!scope.length) return {text:"Não há reproduções nesse recorte.",period:period.label};
+  if (plan.metric==="streak" || plan.metric==="break") {
+    return {text:chatContinuity(scope,plan.metric),period:period.label,links};
+  }
   const stats=GiroAnalytics.summarize(scope,[+start,+end]);
-  if (!stats.count) return {text:"Não há reproduções nesse recorte.",period:period.label};
+
   switch (plan.metric) {
+    case "busyWeekday":
+    case "busyMonth":
+    case "busyDay":
     case "busyHour": {
-      const unit=/\breproducoes\b|\bstreams\b/.test(GiroAnalytics.norm(question)) && plan.basis!=="minutes"?"count":"ms";
-      const best=GiroAnalytics.most(stats.hours,unit);
-      return {text:`Seu pico foi entre ${hourLabel(best.i)} e ${hourLabel((best.i+1)%24)}. Nesse horário, foram ${unit==="ms"?duration(best.ms,true):plural(best.count,"reprodução","reproduções")}.`,period:period.label};
+      const wantsCounts=/\b(reproducoes|streams|vezes|escutas|faixas)\b/.test(GiroAnalytics.norm(question)) && plan.basis!=="minutes";
+      const unit=wantsCounts?"count":"ms";
+      const buckets=activityBuckets(stats,scope,plan.metric);
+      const best=GiroAnalytics.most(buckets,unit);
+      if (!best?.[unit]) return {text:"Não há tempo registrado nesse recorte para calcular um pico. Tente perguntar pelas reproduções.",period:period.label};
+      const tied=buckets.filter(entry=>entry[unit]===best[unit]);
+      const names=tied.slice(0,3).map(entry=>activityLabel(entry,plan.metric)).join(", ");
+      const value=unit==="ms"?duration(best.ms,true):plural(best.count,"reprodução","reproduções");
+      const result=tied.length===1?`Seu pico foi ${names}, com ${value}.`:
+        `Houve empate ${names}${tied.length>3?` e em mais ${tied.length-3}`:""}, com ${value} em cada caso.`;
+      return {text:result+(unit==="ms"?timeCaveat(scope):""),period:period.label,links};
     }
     case "first":
     case "last": {
@@ -246,11 +392,16 @@ function chatAnswer(plan, archive, question) {
       return {text:`A ${plan.metric==="first"?"primeira":"última"} escuta registrada foi em ${fullDay.format(at)}, às ${clock.format(at)}. Tocou ${row[2]} · ${row[3]}.`,period:period.label};
     }
     case "activeDays": return {text:`Você ouviu música em ${plural(stats.days,"dia","dias")}.`,period:period.label};
-    case "streak": return {text:`A maior sequência foi de ${plural(stats.streak,"dia seguido","dias seguidos")}.`,period:period.label};
+    case "shuffleRate":
+    case "offlineRate":
     case "skipRate": {
-      const flag=stats.flags[0];
-      return {text:flag.measured ? `Você pulou ${count.format(flag.count)} de ${count.format(flag.measured)} reproduções com o indicador de pulo (${pct(flag.count,flag.measured)}).`
-        : "Esse recorte não tem o indicador de pulo. Ele aparece em registros compatíveis do histórico estendido.",period:period.label};
+      const index={skipRate:0,shuffleRate:1,offlineRate:2}[plan.metric];
+      const flag=stats.flags[index];
+      const indicator=["de pulo","de modo aleatório","de escuta offline"][index];
+      const lead=["Você pulou","Você ouviu no modo aleatório","Você ouviu offline"][index];
+      return {text:flag.measured ? `${lead} ${count.format(flag.count)} de ${count.format(flag.measured)} reproduções com o indicador ${indicator} (${pct(flag.count,flag.measured)}).`+
+        (flag.measured<scope.length?` Outras ${count.format(scope.length-flag.measured)} ficaram fora do cálculo por falta desse dado.`:"")
+        : `Esse recorte não tem o indicador ${indicator}. Ele aparece em registros compatíveis do histórico estendido.`,period:period.label,links};
     }
     default: return {text:"Tente perguntar por um artista, horário ou período.",period:period.label};
   }
@@ -258,7 +409,9 @@ function chatAnswer(plan, archive, question) {
 
 function chatDiscoveries(plan,archive,question,period) {
   const discovery=plan.metric==="discovery";
-  const category=plan.kind==="any" && !discovery?"tracks":chatCategory(plan,question);
+  const inferred=plan.kind==="any" && plan.terms.length ? chatLookup(plan.terms[0],archive,"any")[0]?.category : null;
+  const category=inferred || (plan.kind==="any" && !discovery?"tracks":chatCategory(plan,question));
+  const minBreak=plan.minBreak || 90;
   const itemId={artists:row=>key(row[3]),tracks:GiroAnalytics.trackKey,
     albums:row=>row[4]?`${key(row[3])}\u0001${key(row[4])}`:""};
   const unsupported={text:"Posso buscar primeiras escutas e retornos de artistas, faixas e álbuns.",period:period.label};
@@ -271,8 +424,8 @@ function chatDiscoveries(plan,archive,question,period) {
     const id=itemId[category](row);
     if (!id) continue;
     const previous=played.get(id);
-    const gap=previous===undefined ? 0 : Math.floor((at-previous)/86400000);
-    if (at>=start && (discovery?previous===undefined:gap>=90)) hits.set(id,{at,gap});
+    const gap=previous===undefined ? 0 : listeningDay(at)-listeningDay(previous);
+    if (at>=start && (discovery?previous===undefined:gap>=minBreak)) hits.set(id,{at,gap});
     played.set(id,at);
   }
   const byId=new Map(archive.model[category].map(item=>[item.id,item]));
@@ -281,9 +434,9 @@ function chatDiscoveries(plan,archive,question,period) {
     .slice(0,plan.limit);
   const text=recent.map(item=>{
     const {at,gap}=hits.get(item.id);
-    return `• ${item.name} · ${fullDay.format(at)}${discovery?"":` · ${gap} dias desde a escuta anterior`}`;
+    return `• ${item.name}${item.sub?" · "+item.sub:""} · ${fullDay.format(at)}${discovery?"":` · ${gap} dias desde a escuta anterior`}`;
   }).join("\n");
-  return {text: text || (discovery?"Não encontrei primeiras escutas nesse recorte.":"Não encontrei retornos após uma pausa de 90 dias nesse recorte."),
+  return {text: text || (discovery?"Não encontrei primeiras escutas nesse recorte.":`Não encontrei retornos após uma pausa de ${minBreak} dias nesse recorte.`),
     period:period.label,links:recent.slice(0,3).map(item=>({item,kind:category}))};
 }
 
@@ -311,7 +464,7 @@ function chatMovement(plan,archive,question) {
     if (requested.period!=="all") {
       const [start,end]=requested.span;
       const finish=new Date(Math.min(+end,+daysLater(midnight(now()),1)));
-      const [oldStart,oldEnd]=spanFor(requested.period,daysLater(start,-1));
+      const [oldStart,oldEnd]=previousChatSpan(requested);
       const dayNumber=date=>Date.UTC(date.getFullYear(),date.getMonth(),date.getDate())/86400000;
       const length=dayNumber(finish)-dayNumber(start);
       const beforeEnd=finish<end ? new Date(Math.min(+oldEnd,+daysLater(oldStart,length))) : oldEnd;
@@ -349,7 +502,8 @@ function chatScreen() {
   const online=nvidiaSettings?.enabled===true;
   const example=isDemo()?"Billie Eilish":model && model.artists[0] ? model.artists[0].name : "um artista";
   const suggestions=["Quem mais subiu no ranking entre as semanas?",`Qual a porcentagem de streams de ${example}?`,
-    "Qual álbum eu mais ouvi?","Quantos artistas diferentes ouvi por semana?","Quais artistas descobri neste mês?"];
+    "Qual foi meu dia recorde?", "Em qual dia da semana mais ouvi música?", "Qual foi minha maior pausa?",
+    "Quais artistas descobri neste mês?"];
   return welcome("Chat musical",online?"Converse sobre sua música com a NVIDIA.":"Seu histórico responde, mesmo offline.")+listenNote(info)+insightDeck()+
     `<section class="chat-shell"><div class="chat-top"><span class="tile-icon">${icon("chat")}</span><div><h2>Conversa com o Giro</h2>
       <p>${online?"NVIDIA ativa · Estatísticas calculadas no aparelho":"Modo offline · Cálculos no aparelho"}</p></div>
@@ -376,9 +530,21 @@ function chatScreen() {
     </section>`;
 }
 
-function renderChatUpdate() {
+function renderChatUpdate(preserveDraft=false) {
   if (state.tab!=="chat" || entityView()) return;
+  const old=preserveDraft ? $("#chat-compose input") : null;
+  const focused=old && old===document.activeElement;
   render();
+  if (old && (old.value || focused)) {
+    const input=$("#chat-compose input");
+    if (input) {
+      input.value=old.value;
+      if (focused) {
+        input.focus({preventScroll:true});
+        input.setSelectionRange(old.selectionStart,old.selectionEnd);
+      }
+    }
+  }
   const thread=$(".chat-thread");
   if (thread) thread.scrollTop=thread.scrollHeight;
 }
@@ -386,7 +552,7 @@ function renderChatUpdate() {
 async function sendChat(question) {
   question=question.trim().slice(0,450);
   if (!question || chatBusy) return;
-  if (/^nvapi-[A-Za-z0-9_-]{16,}$/.test(question)) {
+  if (/nvapi-[A-Za-z0-9_-]{16,}/i.test(question)) {
     toast("Salve a chave em Chat → NVIDIA.");
     renderChatUpdate();
     return;
@@ -412,13 +578,13 @@ async function sendChat(question) {
         answer=offlineNvidiaAnswer(chatAnswer(plan,archive,question),error);
       }
     } else answer=chatAnswer(plan,archive,question);
-    if (plan.metric!=="unsupported") lastChatPlan=plan;
+    if (!["unsupported","invalidDate","missingComparison"].includes(plan.metric)) lastChatPlan=plan;
     chatLog.push({role:"assistant",...answer});
   } catch (error) {
     if (revision===token) chatLog.push({role:"assistant",text:error.message});
   } finally {
     chatBusy=false;
-    renderChatUpdate();
+    renderChatUpdate(revision===token);
   }
 }
 

@@ -21,7 +21,7 @@ import java.util.Set;
 import java.util.Locale;
 
 final class Catalog {
-    static final String AGENT = "GiroMusical/3.1 (https://github.com/pilot22751/giro)";
+    static final String AGENT = "GiroMusical/3.2 (https://github.com/pilot22751/giro)";
     private static final String MB = "https://musicbrainz.org/ws/2/";
     private static final String CAA = "https://coverartarchive.org/";
     private static final String COMMONS = "https://commons.wikimedia.org/w/api.php";
@@ -222,25 +222,79 @@ final class Catalog {
         }
         if (type != 0) requireTerm(label);
         String term = History.normalize(artist) + (type == 0 ? "" : "/" + History.normalize(label));
-        String key = digest("art-v4/" + kind + "/" + term);
+        String key = artworkKey(kind, artist, label);
         Object[] locks = artworkLocks[type];
         synchronized (locks[Math.floorMod(key.hashCode(), locks.length)]) {
-            JSONObject prior = read(digest(previous + term));
-            if (prior != null && prior.has("photo")) return prior;
             JSONObject saved = read(key);
+            if (saved == null || "album".equals(saved.optString("illustrates"))) {
+                JSONObject prior = previousArtwork(kind, artist, label, previous, term);
+                if (prior != null) return prior;
+            }
             int generation = keys.generation();
             if (saved != null) {
                 boolean portraitOrCover = saved.has("photo") && !"album".equals(saved.optString("illustrates"));
                 boolean current = !retry && saved.optInt("providerGeneration", -1) == generation;
-                if (portraitOrCover || current || cachedOnly) return saved;
+                if (type == 0 && !saved.has("photo") && !album.isEmpty() && !saved.optBoolean("hadAlbum")) current = false;
+                if (portraitOrCover || (!cachedOnly && current) || (cachedOnly && saved.has("photo"))) return saved;
             }
-            if (cachedOnly) return new JSONObject();
+            if (cachedOnly) {
+                if (type == 0 && !album.isEmpty() && album.length() <= 260) {
+                    JSONObject cover = artwork("album", artist, title, album, false, true);
+                    if (cover.has("photo")) return cover.put("illustrates", "album");
+                } else if (type != 0) {
+                    String base = ArtworkSources.baseTitle(label);
+                    if (!base.isEmpty()) {
+                        JSONObject cover = read(artworkKey(kind, artist, base));
+                        if (cover == null) cover = previousArtwork(kind, artist, base, previous,
+                            History.normalize(artist) + "/" + History.normalize(base));
+                        if (cover != null && cover.has("photo")) return cover.put("edition","base");
+                    }
+                }
+                return new JSONObject();
+            }
             JSONObject result = new JSONObject();
-            if (type == 0) findArtistArtwork(result, artist, title, album, key, retry);
-            else if (type == 1) findAlbumArtwork(result, artist, album, key);
-            else findTrackArtwork(result, artist, title, key, retry);
+            if (type == 0) {
+                findArtistArtwork(result, artist, title.length() > 260 ? "" : title,
+                    album.length() > 260 ? "" : album, key, retry);
+                result.put("hadAlbum", !album.isEmpty());
+                if (!result.has("photo") && saved != null && saved.has("photo")) return saved;
+            } else {
+                if (type == 1) findAlbumArtwork(result, artist, album, key);
+                else findTrackArtwork(result, artist, title, key, retry);
+                if (!result.has("photo")) {
+                    String base = ArtworkSources.baseTitle(label);
+                    if (!base.isEmpty()) {
+                        // No recursive acquisition of locks from the same category. Reuse a
+                        // confirmed local image or run a single exact search for the base title.
+                        JSONObject cover = read(artworkKey(kind,artist,base));
+                        if (cover == null || !cover.has("photo")) {
+                            cover = new JSONObject();
+                            if (type == 1) findAlbumArtwork(cover, artist, base, key);
+                            else findTrackArtwork(cover, artist, base, key, retry);
+                        }
+                        if (cover.has("photo")) {
+                            merge(result, cover);
+                            result.put("edition", "base");
+                        } else if (cover.optBoolean("retryImage")) result.put("retryImage", true);
+                    }
+                }
+            }
             return save(key, result.put("providerGeneration", generation));
         }
+    }
+
+    static String artworkKey(String kind, String artist, String label) throws Exception {
+        // Slashes are legal in both artist names and album titles.
+        return digest("art-v5/" + new JSONArray().put(kind).put(History.normalize(artist)).put(History.normalize(label)));
+    }
+
+    private JSONObject previousArtwork(String kind, String artist, String label, String previous, String term) throws Exception {
+        if (!"artist".equals(kind) && (artist.contains("/") || label.contains("/"))) return null;
+        JSONObject saved = read(digest(previous + term));
+        if (saved != null && saved.has("photo")) return saved;
+        JSONObject old = read(digest("art-v4/" + kind + "/" + term));
+        if (old == null || !old.has("photo") || "album".equals(old.optString("illustrates"))) return null;
+        return old;
     }
 
     private void findArtistArtwork(JSONObject result, String artist, String title, String album, String key, boolean retry) throws Exception {
@@ -261,8 +315,8 @@ final class Catalog {
             if (!resolved.equals(artistId) && useArtwork(result, lookup(result, () -> sources.fanartArtist(resolved)), key)) return;
         }
         if (!result.has("photo")) lookup(result, () -> wikidataPortrait(result, artist, key));
-        if (!result.has("photo") && !album.trim().isEmpty() && album.length() <= 260) {
-            JSONObject cover = artwork("album", artist, title, album, retry, false);
+        if (!result.has("photo") && album.length() <= 260 && (!album.trim().isEmpty() || (!title.isEmpty() && title.length() <= 260))) {
+            JSONObject cover = artwork(album.isEmpty() ? "track" : "album", artist, title, album, retry, false);
             if (cover.has("photo")) {
                 String catalog = result.optString("catalog");
                 merge(result, cover);
@@ -602,11 +656,11 @@ final class Catalog {
             String path = value.optString("photo");
             if (!path.isEmpty()) {
                 File image = photo(path.substring(path.lastIndexOf('/')+1));
-                if (image == null || !image.isFile()) return null;
+                if (image == null || !image.isFile() || image.length() == 0) return null;
             }
             // A downloaded cover remains usable offline until Android evicts its cache entry.
             if (!path.isEmpty()) return value;
-            long ttl = value.optBoolean("retryImage") ? 15 * 60_000L : DAY;
+            long ttl = value.optBoolean("retryImage") ? 2 * 60_000L : DAY;
             return age < ttl ? value : null;
         } catch (Exception ignored) {
             return null;

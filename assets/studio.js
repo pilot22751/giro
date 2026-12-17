@@ -147,28 +147,28 @@ function styleGroups(summary) {
 
 function rankedTable(items, kind, total, order=tableSorting.order, max=50) {
   if (!items.length) return empty("Nada para classificar","Escolha um período com dados dessa categoria.","bars");
-  const sorted=items.slice().sort((a,b)=>b[order]-a[order] || b.count-a.count).slice(0,max);
+  const sorted=[...rankEntries(items,order).values()].slice(0,max);
   return `<div class="table-wrap"><table class="studio-table"><thead><tr><th scope="col">#</th><th scope="col">Nome</th><th scope="col">Reproduções</th><th scope="col">Tempo</th><th scope="col">Participação</th></tr></thead><tbody>
-    ${sorted.map((item,index)=>{
+    ${sorted.map(item=>{
       const i=listActions.push({type:"group",item,kind})-1;
-      return `<tr><td>${index+1}</td><td><button type="button" class="table-link" data-act="row" data-v="${i}">${cover(item.name,kind,item.entry)}<span>${esc(item.name)}${item.sub ? `<small>${esc(item.sub)}</small>`:""}</span></button></td>
+      return `<tr><td>${item.rank}</td><td><button type="button" class="table-link" data-act="row" data-v="${i}">${cover(item.name,kind,item.entry)}<span>${esc(item.name)}${item.sub ? `<small>${esc(item.sub)}</small>`:""}</span></button></td>
         <td>${count.format(item.count)}</td><td>${duration(item.ms,true)}</td><td>${pct(item.count,total)}</td></tr>`;
     }).join("")}</tbody></table></div>`;
 }
 
 function statsCards(stats, data, compare) {
   const top=GiroAnalytics.most(stats.hours);
-  const old=compare?.stats.ms;
+  const old=data.unknown || compare?.unknown ? 0 : compare?.ms;
   const difference=old ? (stats.ms-old)/old : null;
   const signed=difference===null ? "" : (difference>=0 ? "+" : "−")+PERCENT.format(Math.abs(difference));
   return `<div class="studio-kpis">
-    ${metricTile("Tempo ouvido",duration(stats.ms,true), signed ? signed+" frente ao período anterior" : "No período selecionado","accent")}
+    ${metricTile("Tempo ouvido",data.unknown===data.total?"—":duration(stats.ms,true), data.unknown?"Há escutas sem duração":signed ? signed+" frente ao período anterior" : "No período selecionado","accent")}
     ${metricTile("Pico de escuta",top.ms ? hourLabel(top.i) : "—",top.ms ? duration(top.ms,true)+" nessa faixa horária":"Nenhum minuto registrado","mint")}
     ${metricTile("Regularidade",plural(stats.days,"dia","dias"),stats.streak ? "Maior sequência: "+plural(stats.streak,"dia","dias"):"Sem sequência","lime")}
-    ${metricTile("Faixas diferentes",count.format(data.tracks.length),comparisonLabel(data.tracks.length,compare?.model.tracks.length),"olive")}
-    ${metricTile("Reproduções",count.format(stats.count),comparisonLabel(stats.count,compare?.stats.count),"accent")}
-    ${metricTile("Artistas diferentes",count.format(data.artists.length),comparisonLabel(data.artists.length,compare?.model.artists.length),"lime")}
-    ${metricTile("Álbuns diferentes",count.format(data.albums.length),comparisonLabel(data.albums.length,compare?.model.albums.length),"mint")}
+    ${metricTile("Faixas diferentes",count.format(data.tracks.length),comparisonLabel(data.tracks.length,compare?.tracks.length),"olive")}
+    ${metricTile("Reproduções",count.format(stats.count),comparisonLabel(stats.count,compare?.total),"accent")}
+    ${metricTile("Artistas diferentes",count.format(data.artists.length),comparisonLabel(data.artists.length,compare?.artists.length),"lime")}
+    ${metricTile("Álbuns diferentes",count.format(data.albums.length),comparisonLabel(data.albums.length,compare?.albums.length),"mint")}
   </div>`;
 }
 
@@ -176,36 +176,160 @@ function comparisonLabel(current,previous) {
   if (previous===undefined) return "";
   if (!previous) return current ? "Sem registros no recorte anterior" : "Sem mudança";
   const change=(current-previous)/previous;
-  return `${change>=0?"+":"−"}${PERCENT.format(Math.abs(change))} no recorte anterior`;
+  return `${change>=0?"+":"−"}${PERCENT.format(Math.abs(change))} frente ao período anterior`;
 }
 
-function comparisonSpan() {
-  if (state.period==="all") return null;
-  const current=spanFor(state.period,state.at);
-  return spanFor(state.period,daysLater(current[0],-1));
-}
-
+// Calendar periods end at the latest observation if the archive stops partway
+// through the selected period. Keep local wall-clock time across DST changes.
+const chartRace={kind:"artists",unit:"count",filter:"all",limit:20};
 let compareMemo;
+const raceDate=new Intl.DateTimeFormat("pt-BR",{day:"2-digit",month:"2-digit",year:"2-digit"});
+
+function analysisWindows(period,at,latest) {
+  if (!latest) return null;
+  let [start,end]=spanFor(period,at);
+  if (period==="all") {
+    end=daysLater(new Date(latest),1);
+    start=daysLater(end,-28);
+  }
+  if (latest<+start) return null;
+  const before=period==="all"?[daysLater(start,-28),start]:spanFor(period,daysLater(start,-1));
+  const after=[start,end];
+  const partial=latest<+end-1;
+  let clipped=false;
+  if (partial) {
+    const last=new Date(latest);
+    const day=d=>Date.UTC(d.getFullYear(),d.getMonth(),d.getDate())/86400000;
+    const offset=day(last)-day(start);
+    const other=daysLater(before[0],offset);
+    other.setHours(last.getHours(),last.getMinutes(),last.getSeconds(),last.getMilliseconds());
+    if (other>=before[1]) {
+      // A month can run longer than the preceding one (e.g. March after February).
+      after[1]=daysLater(start,day(before[1])-day(before[0]));
+      clipped=true;
+    } else {
+      before[1]=new Date(+other+1);
+      after[1]=new Date(latest+1);
+    }
+  }
+  return {before,after,partial,clipped};
+}
+
+function analysisRequest() {
+  if (!model || !model.total || (state.period==="all" && activeAnalysis!=="compare")) return null;
+  const latest=(isDemo()?demoRows[0]?.[0]:info.max) || rows[0]?.[0];
+  const windows=analysisWindows(state.period,state.at,latest);
+  if (!windows) return null;
+  const id=[state.period,...windows.before.map(Number),...windows.after.map(Number),revision,isDemo()].join("/");
+  const earliest=isDemo()?demoRows[demoRows.length-1][0]:info.min;
+  return {id,...windows,shortHistory:earliest>+windows.before[0]};
+}
+
 function prepareAnalysis() {
-  if (state.tab!=="analysis" || !model) return;
-  const span=comparisonSpan();
-  if (!span) return;
-  const cacheId=+span[0]+"/"+(+span[1])+"/"+revision+"/"+isDemo();
-  if (compareMemo && compareMemo.id===cacheId) return;
-  const memo={id:cacheId, data:null, view:spanLabel()};
-  compareMemo=memo;
-  dataFor(+span[0],+span[1]).then(data=>{
-    memo.data={stats:GiroAnalytics.summarize(data),model:makeModel(data)};
-    if (state.tab==="analysis" && !entityView() && activeAnalysis==="rhythm" && memo===compareMemo) render();
-  }).catch(()=>{});
+  if (state.tab!=="analysis" || !["compare","rhythm"].includes(activeAnalysis)) return;
+  const request=analysisRequest();
+  if (!request || compareMemo?.id===request.id) return;
+  const memo=compareMemo={...request};
+  const currentRows=rows, currentModel=model;
+  const rolling=state.period==="all";
+  const extract=([a,b])=>currentRows.filter(row=>row[0]>=+a && row[0]<+b);
+  (rolling ? Promise.resolve(extract(memo.before)):dataFor(...memo.before.map(Number)))
+    .then(data=>{
+      if (memo!==compareMemo) return;
+      memo.previous=makeModel(data);
+      memo.current=rolling || memo.clipped ? makeModel(extract(memo.after)) : currentModel;
+    }).catch(()=>{memo.failed=true;}).finally(()=>{
+      if (memo===compareMemo && state.tab==="analysis" && !entityView() &&
+        ["rhythm","compare"].includes(activeAnalysis) && analysisRequest()?.id===memo.id) render();
+    });
+}
+
+function raceList(previous,current,kind,unit) {
+  const ranks=data=>rankEntries(data[kind].filter(item=>item[unit]>0),unit);
+  const old=ranks(previous), fresh=ranks(current), items=[];
+  for (const item of fresh.values()) {
+    const past=old.get(item.id);
+    const delta=past?past.rank-item.rank:0;
+    items.push({item,past,delta,category:!past?"in":delta>0?"up":delta<0?"down":"same"});
+  }
+  for (const past of old.values()) {
+    if (!fresh.has(past.id)) items.push({item:null,past,delta:0,category:"out"});
+  }
+  return items;
+}
+
+function raceRange([start,end]) {
+  const last=new Date(+end-1);
+  return raceDate.format(start)+(+midnight(last)===+start?"":" – "+raceDate.format(last));
+}
+
+function raceLine(entry,high) {
+  const {kind,unit}=chartRace;
+  const {item,past,delta,category}=entry;
+  const subject=item || past;
+  const id=listActions.push({type:"group",item:subject,kind})-1;
+  const value=row=>!row?"—":unit==="count"?count.format(row.count):row.ms<60000?"&lt;1min":duration(row.ms,true);
+  const movement=category==="in"?"Entrou":category==="out"?"Saiu":delta?
+    (delta>0?"↑ ":"↓ ")+count.format(Math.abs(delta)):"Igual";
+  const rank=row=>row?"#"+count.format(row.rank):"—";
+  return `<button class="race-line" type="button" data-act="row" data-v="${id}">
+    ${cover(subject.name,kind,subject.entry)}
+    <span class="race-title"><strong>${esc(subject.name)}</strong>
+      ${subject.sub?`<small>${esc(subject.sub)}</small>`:""}
+      <span class="race-shift">${rank(past)} → ${rank(item)} <b class="race-${category}">${movement}</b></span></span>
+    <span class="race-values">${[past,item].map(x=>`<span><i style="width:${x?100*x[unit]/high:0}%" aria-hidden="true"></i>${value(x)}</span>`).join("")}</span></button>`;
+}
+
+function racePanel(memo) {
+  if (memo?.failed) return empty("Falha ao consultar o histórico","Os dados locais continuam salvos.","bars",
+    button("Tentar de novo","refresh","studio:retryComparison","secondary small"));
+  if (!memo?.current) return loading("Comparando períodos…");
+  const {kind,unit,filter,limit}=chartRace;
+  const {previous,current,before,after}=memo;
+  const amount=data=>unit==="count"?plural(data.total,"reprodução","reproduções"):
+    data.unknown===data.total?"Sem duração":duration(data.ms,true);
+  const summary=`<div class="race-windows">${[previous,current].map((data,i)=>`<article>
+    <span>${i?"Atual":"Anterior"}</span><strong>${data.total?amount(data):"Sem escutas"}</strong>
+    <small>${raceRange(i?after:before)}</small></article>`).join("")}</div>`;
+  const note= [
+    state.period==="all" ? "As últimas quatro semanas do histórico e as quatro anteriores." : "",
+    memo.clipped ? "O período anterior foi mais curto. Comparamos apenas os dias em comum." :
+      memo.partial ? "Períodos parciais até "+clock.format(+after[1]-1)+", horário da última escuta registrada." : "",
+    previous.total && memo.shortHistory ?
+      "O início do histórico pode cobrir só parte do período anterior." : "",
+    unit==="ms" && (current.estimated || previous.estimated) ? "O tempo inclui estimativas." : "",
+    unit==="ms" && (current.unknown || previous.unknown) ? "Escutas sem duração não entram na classificação por tempo." : ""
+  ].filter(Boolean).join(" ");
+  const controls=`<div class="race-controls">
+    <div class="chips" role="group" aria-label="Categoria do ranking">${["artists","tracks","albums"].map(k=>chip(nouns[k],"studio:raceKind",k,kind===k)).join("")}</div>
+    <div class="chips" role="group" aria-label="Critério do ranking">${chip("Reproduções","studio:raceUnit","count",unit==="count")}${chip("Minutos","studio:raceUnit","ms",unit==="ms")}</div>
+    </div>${summary}${note?`<p class="race-note">${esc(note)}</p>`:""}`;
+  if (!previous.total || !current.total) return controls+empty("Faltam escutas para comparar","Escolha outra data ou um período menor.","calendar");
+  const entries=raceList(previous,current,kind,unit);
+  if (!entries.some(x=>x.past) || !entries.some(x=>x.item)) {
+    return controls+empty("Dados insuficientes",`Selecione outra categoria ou outro critério. Faltam dados de ${nouns[kind].toLowerCase()} em um dos períodos.`);
+  }
+  const labels={all:"Top atual",up:"Subiram",down:"Caíram",in:"Entraram",out:"Saíram"};
+  const matches=entries.filter(x=>filter==="all"?!!x.item:x.category===filter);
+  if (filter==="up" || filter==="down") matches.sort((a,b)=>Math.abs(b.delta)-Math.abs(a.delta));
+  const high=entries.reduce((best,x)=>Math.max(best,x.item?.[unit]||0,x.past?.[unit]||0),1);
+  return controls+`<div class="chips race-filters" role="group" aria-label="Mudança de posição">${Object.entries(labels).map(([k,label])=>
+    chip(label,"studio:raceFilter",k,k===filter)).join("")}</div>
+    <p class="race-note">${plural(matches.length,"resultado","resultados")} · Empates dividem posição. As barras mostram ${unit==="ms"?"tempo ouvido":"reproduções"} antes e agora.</p>
+    <div class="race-list">${matches.slice(0,limit).map(x=>raceLine(x,high)).join("") || empty("Nenhuma mudança desse tipo","Experimente outro filtro.","bars")}</div>
+    ${matches.length>limit?button("Mostrar mais","right","studio:raceMore","secondary small"):""}`;
 }
 
 function analysisScreen() {
   const [start,end]=spanFor(state.period,state.at);
-  const stats=GiroAnalytics.summarize(rows,[+start,+end]);
+  const request=analysisRequest();
+  const memo=request?.id===compareMemo?.id ? compareMemo : null;
   let body;
   if (!rows.length) body=studioPanel("Sem atividade",spanLabel(),
     empty("Histórico vazio neste recorte","Escolha outro período ou importe seu arquivo.","calendar",button("Biblioteca","library","tab","secondary small","library")));
+  else if (activeAnalysis==="compare") {
+    body=studioPanel("Movimento no ranking","Compare suas escutas entre dois períodos.",racePanel(memo),"race-panel");
+  }
   else if (activeAnalysis==="trends") body=trendSection(rows,[start,end]);
   else if (activeAnalysis==="tables") {
     const kind=tableSorting.kind;
@@ -214,10 +338,11 @@ function analysisScreen() {
       <div class="chips">${chip("Por minutos","studio:sort","ms",tableSorting.order==="ms")}${chip("Por reproduções","studio:sort","count",tableSorting.order==="count")}</div></div>
       ${rankedTable(model[kind],kind,model.total)}`);
   } else {
-    const compare=comparisonSpan();
-    const id=compare ? +compare[0]+"/"+(+compare[1])+"/"+revision+"/"+isDemo() : "";
-    const prev=compareMemo?.id===id ? compareMemo.data : null;
+    const stats=GiroAnalytics.summarize(rows,[+start,+end]);
+    const prev=memo?.current && !memo.clipped && !memo.shortHistory ? memo.previous : null;
     body=statsCards(stats,model,prev)+
+      (memo?.current && memo.shortHistory ? '<p class="race-note">O histórico não cobre todo o período anterior para calcular a variação.</p>' : "")+
+      (prev && memo.partial ? `<p class="race-note">Comparação até ${clock.format(+memo.after[1]-1)}, horário da última escuta no histórico.</p>` : "")+
       studioPanel("Relógio de escuta","Explore as 24 horas do dia.",`<div class="chips clock-switch">
       ${chip("Minutos","studio:unit","ms",listeningUnit==="ms")}${chip("Reproduções","studio:unit","count",listeningUnit==="count")}</div>
       ${radialClock(stats,listeningUnit,hourSelection,"analysis")}`) +
@@ -230,7 +355,8 @@ function analysisScreen() {
   return welcome("Análise","Descubra onde, quando e quanto você ouviu.")+periodBar()+
     `<div class="studio-subnav chips" aria-label="Seções de análise">${chip("Ritmo","studio:analysis","rhythm",activeAnalysis==="rhythm")}
     ${chip("Rankings","studio:analysis","tables",activeAnalysis==="tables")}
-    ${chip("Evolução","studio:analysis","trends",activeAnalysis==="trends")}</div>${body}`;
+    ${chip("Evolução","studio:analysis","trends",activeAnalysis==="trends")}
+    ${chip("Comparar","studio:analysis","compare",activeAnalysis==="compare")}</div>${body}`;
 }
 
 function weekdayChart(stats,unit) {
@@ -283,7 +409,7 @@ function entityScreen() {
   const aggregate=view.range==="all"?view.data.model:model;
   const data=makeModel(selected);
   const stats=GiroAnalytics.summarize(selected,view.range==="all"?null:[+start,+end]);
-  const index=aggregate[kind].findIndex(candidate=>candidate.id===item.id);
+  const index=aggregate[kind].findIndex(candidate=>candidate.count===selected.length);
   const top=GiroAnalytics.most(stats.hours);
   const originalFirst=view.fullMatches.length ? view.fullMatches[view.fullMatches.length-1][0] : null;
   const gap=GiroAnalytics.releaseDistance(recording.release,originalFirst);
@@ -347,6 +473,11 @@ async function studioAction(action,value) {
   switch (action) {
     case "back": leaveEntity();return;
     case "analysis": activeAnalysis=value;render();return;
+    case "retryComparison": compareMemo=null;render();return;
+    case "raceKind": chartRace.kind=value;chartRace.limit=20;render();return;
+    case "raceUnit": chartRace.unit=value;chartRace.limit=20;render();return;
+    case "raceFilter": chartRace.filter=value;chartRace.limit=20;render();return;
+    case "raceMore": chartRace.limit+=20;render();return;
     case "unit": listeningUnit=value;hourSelection=null;render();return;
     case "table": tableSorting.kind=value;render();return;
     case "sort": tableSorting.order=value;render();return;

@@ -12,7 +12,7 @@ function preloadGameImage(url) {
   });
 }
 
-async function coverQuestions(albums,stillStarting) {
+async function coverQuestions(albums,stillStarting,choices=4) {
   const seen=new Set();
   const distinct=albums.slice(0,60).filter(album=>{
     const id=key(album.name);
@@ -20,14 +20,14 @@ async function coverQuestions(albums,stillStarting) {
     seen.add(id);
     return true;
   });
-  if (distinct.length<3) return [];
+  if (distinct.length<Math.min(3,choices)) return [];
   const candidates=GiroGames.shuffle(distinct.slice(0,15)).map(album=>({album,id:artRequest("albums",album.name,album.entry)}));
   const known=candidates.filter(candidate=>artUrl(artInfo(candidate.id).photo));
   const questions=[];
   async function add({album,id},resolveMissing=false) {
     const art=resolveMissing ? await requestArt(id) : artInfo(id);
     if (!stillStarting() || !await preloadGameImage(artUrl(art.photo)) || !stillStarting() || questions.length>=5) return;
-    const options=GiroGames.shuffle([album,...GiroGames.shuffle(distinct.filter(other=>other!==album)).slice(0,3)]);
+    const options=GiroGames.shuffle([album,...GiroGames.shuffle(distinct.filter(other=>other!==album)).slice(0,choices-1)]);
     questions.push({album,art,options,answer:options.indexOf(album)});
   }
   await Promise.all(known.slice(0,8).map(candidate=>add(candidate)));
@@ -57,7 +57,8 @@ function optionRound(round,question,body,choices,feedback) {
 
 function coverRound(round,question) {
   const url=artUrl(question.art.photo);
-  const image=`<figure class="cover-prompt"><img src="${esc(url)}" alt="Capa do álbum em jogo" decoding="async"></figure>`;
+  const zoom=round.selected===null ? GiroGames.difficulties[round.level].zoom : 1;
+  const image=`<figure class="cover-prompt" style="--cover-zoom:${zoom}"><img src="${esc(url)}" alt="Capa do álbum em jogo" decoding="async"></figure>`;
   const credit=round.selected===null ? "" : artworkCredit(question.art);
   const names=question.options.map(album=>`${album.name} · ${album.sub}`);
   return optionRound(round,question,image,names,esc(`${question.album.name} · ${question.album.sub}. `+
@@ -77,11 +78,13 @@ function estimateRound(round,question) {
   const answered=round.selected!==null;
   const estimate=answered ? round.selected : round.estimate ?? 0;
   const feedback=answered ? `<p class="quiz-note" role="status"><strong>${round.estimateCorrect?"Acertou!":"Palpite registrado."}</strong>
-    Você ouviu ${count.format(question.minutes)} min. Seu palpite foi ${count.format(estimate)} min. A margem dessa rodada era de ${question.tolerance} min.</p>` : "";
+    Você ouviu ${count.format(question.minutes)} min. Seu palpite foi ${count.format(estimate)} min. ${question.tolerance ? "A margem dessa rodada era de "+question.tolerance+" min." : "Era preciso acertar o minuto exato."}</p>` : "";
   return `<div class="estimate-prompt"><p><strong>${capital(fullDay.format(question.at))}</strong><br>
       ${plural(question.plays,"reprodução registrada","reproduções registradas")}</p></div>`+
     (answered ? feedback : `<div class="estimate-field"><label for="game-estimate">Seu palpite em minutos</label>
-      <output id="game-estimate-value" for="game-estimate">${count.format(estimate)} min</output>
+      <output id="game-estimate-value" for="game-estimate game-exact">${count.format(estimate)} min</output>
+      <label for="game-exact">Digite os minutos ou use o controle</label>
+      <input id="game-exact" type="number" inputmode="numeric" step="1" min="0" max="${question.max}" value="${estimate}" required>
       <input id="game-estimate" type="range" min="0" max="${question.max}" value="${estimate}" step="1">
       <div><span>0 min</span><span>${count.format(question.max)} min</span></div></div>
       ${button("Confirmar palpite","check","games:estimate")}`);
@@ -121,7 +124,69 @@ function memoryRound(round) {
 }
 
 document.addEventListener("input",event=>{
-  if (event.target.id!=="game-estimate" || activeGame?.type!=="minutes") return;
-  activeGame.estimate=Number(event.target.value);
+  const {id,valueAsNumber}=event.target;
+  if ((id!=="game-estimate" && id!=="game-exact") || activeGame?.type!=="minutes") return;
+  if (!event.target.validity.valid) {
+    document.getElementById("game-estimate-value").textContent="—";
+    return;
+  }
+  activeGame.estimate=valueAsNumber;
+  document.getElementById(id==="game-exact"?"game-estimate":"game-exact").value=valueAsNumber;
   document.getElementById("game-estimate-value").textContent=`${count.format(activeGame.estimate)} min`;
 });
+
+function secretRound(round,question) {
+  const answered=round.selected!==null;
+  const winner=question.options[question.answer];
+  const maxHints=GiroGames.difficulties[round.level].hints;
+  const hintLabel=round.hints===0?"Revelar título":"Mais uma pista";
+  const name=answered || round.hints ? question.track.name : question.masked;
+  const bonus=2-round.hints;
+  const titleLabel=round.hints || answered ? "Faixa do seu histórico" : "Descubra a faixa pelas iniciais";
+  const details=answered || round.hints===2 ? `<p>${esc(question.lastClue)}</p>` : "";
+  return `<div class="secret-card" aria-live="polite">
+      <small class="eyebrow">${titleLabel}</small>
+      <strong>${esc(name)}</strong>
+      ${details}
+      <div class="secret-controls">
+        <small>${esc(plural(question.track.count,"reprodução","reproduções"))}</small>
+        ${!answered && round.hints<maxHints?button(hintLabel,"spark","games:hint","secondary small"):""}
+      </div>
+    </div>
+    <div class="secret-options">${question.options.map((item,i)=>{
+      const style=answered ? i===question.answer ? "correct" : round.selected===i ? "wrong" : "" : "";
+      return `<button type="button" data-act="games:answer" data-v="${i}" class="secret-option ${style}" ${answered?"disabled":""}>
+        ${playingCard(item,"artists")}${style ? icon(style==="correct"?"check":"x") : ""}</button>`;
+    }).join("")}</div>
+    ${answered ? `<p class="quiz-note" role="status"><strong>${round.selected===question.answer?"Acertou!":"Resposta"}</strong>
+      ${esc(winner.name)} · ${esc(question.track.name)}.</p>` :
+      `<small class="secret-hint">${maxHints ? "Pistas usadas · "+round.hints+"/"+maxHints : "Sem pistas"}${bonus && round.firstToday ? " · Bônus de "+bonus+" XP se acertar" : ""}</small>`}`;
+}
+
+function gameMetricLabel(item,metric,precise=false) {
+  if (metric!=="ms") return plural(item.count,"reprodução","reproduções");
+  const seconds=GiroGames.comparisonValue(item,metric);
+  return count.format(Math.floor(seconds/60))+" min "+String(seconds%60).padStart(2,"0")+(precise?","+String(item.ms%1000).padStart(3,"0"):"")+" s";
+}
+
+function chainRound(round,question) {
+  const answered=round.selected!==null;
+  const a=gameMetricLabel(question.anchor,round.metric), b=gameMetricLabel(question.next,round.metric);
+  const hit=round.selected===question.answer;
+  const hearts=Array.from({length:GiroGames.difficulties[round.level].lives},(_,i)=>`<span class="${i<round.lives?"lit":""}">${icon("heart")}</span>`).join("");
+  return `<div class="chain-score">
+      <div aria-label="${plural(round.lives,"vida restante","vidas restantes")}" role="img">${hearts}</div>
+      <strong>Sequência · ${round.chain}</strong>
+    </div>
+    <div class="chain-stage">
+      <div>${playingCard(question.anchor,round.mode)}<strong>${a}</strong></div>
+      <div>${playingCard(question.next,round.mode)}<strong>${answered?b:"?"}</strong></div>
+    </div>
+    <p class="chain-prompt">Você ouviu ${{artists:"o segundo artista",albums:"o segundo álbum",tracks:"a segunda faixa"}[round.mode]} ${round.metric==="ms"?"por mais ou menos tempo":"mais ou menos vezes"}?</p>
+    <div class="chain-picks">${question.options.map((label,i)=>{
+      const result=answered ? i===question.answer?"correct":"wrong" : "";
+      return button(label,result==="correct"?"check":null,"games:answer","secondary "+result,i,answered);
+    }).join("")}</div>
+    ${answered ? `<p class="quiz-note" role="status"><strong>${hit?"Acertou!":round.lives?"Você perdeu uma vida.":"Acabaram as vidas."}</strong>
+      ${esc(question.next.name)} teve ${b}, ${question.answer===0?"mais":"menos"} que ${esc(question.anchor.name)}.</p>` : ""}`;
+}
