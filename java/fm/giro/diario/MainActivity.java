@@ -9,7 +9,11 @@ import android.net.Uri;
 import android.os.Bundle;
 import android.view.Gravity;
 import android.webkit.RenderProcessGoneDetail;
-import android.webkit.JavascriptInterface;
+import android.webkit.WebMessage;
+import android.webkit.WebMessagePort;
+import android.webkit.WebSettings;
+import java.util.HashMap;
+import java.util.Map;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebResourceResponse;
 import android.webkit.WebView;
@@ -48,6 +52,14 @@ public final class MainActivity extends Activity {
     private final ExecutorService listenNetwork = Executors.newSingleThreadExecutor();
     private ListenBrainz listenBrainz;
     private WebView web;
+    private WebMessagePort channel;
+    private static final int AUDIO_PICKER = 4310;
+    private static final int MAX_SELECTION = 100;
+    private static final int MAX_MESSAGE_CHARS = 128 * 1024;
+    private static final String LOCAL_POLICY = "default-src 'none'; script-src 'self'; "
+        + "style-src 'self' 'unsafe-inline'; img-src 'self'; font-src 'self'; "
+        + "connect-src 'none'; frame-src 'none'; frame-ancestors 'none'; "
+        + "base-uri 'none'; form-action 'none'; object-src 'none'";
     private android.webkit.ValueCallback<Uri[]> musicPicker;
     private History history;
     private Spotify spotify;
@@ -78,17 +90,46 @@ public final class MainActivity extends Activity {
         web.getSettings().setDomStorageEnabled(true);
         web.getSettings().setAllowFileAccess(false);
         web.getSettings().setAllowContentAccess(false);
+        web.getSettings().setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
+        web.getSettings().setJavaScriptCanOpenWindowsAutomatically(false);
         web.getSettings().setTextZoom(100);
         web.setWebChromeClient(new android.webkit.WebChromeClient() {
             @Override public boolean onShowFileChooser(WebView view, android.webkit.ValueCallback<Uri[]> callback, FileChooserParams params) {
-                if (musicPicker != null) return false;
+                if (musicPicker != null || view != web || !ORIGIN.equals(view.getUrl()) ||
+                    params.getMode() != FileChooserParams.MODE_OPEN_MULTIPLE ||
+                    !java.util.Arrays.asList(params.getAcceptTypes()).contains("audio/*")) return false;
                 Intent pick = new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("audio/*")
                     .addCategory(Intent.CATEGORY_OPENABLE).putExtra(Intent.EXTRA_ALLOW_MULTIPLE,true);
-                try { startActivityForResult(pick, 4310); musicPicker=callback; return true; }
+                try { startActivityForResult(pick, AUDIO_PICKER); musicPicker=callback; return true; }
                 catch (RuntimeException error) { return false; }
             }
         });
         web.setWebViewClient(new WebViewClient() {
+            @Override public void onPageStarted(WebView view, String url, android.graphics.Bitmap icon) {
+                if (view == web) closeChannel();
+            }
+
+            @Override public void onPageFinished(WebView view, String url) {
+                if (view != web || !ORIGIN.equals(url) || !ORIGIN.equals(view.getUrl()) || channel != null) return;
+                // Only the local main document receives a port. No Java objects are exposed to frames.
+                WebMessagePort[] ports = view.createWebMessageChannel();
+                channel = ports[0];
+                channel.setWebMessageCallback(new WebMessagePort.WebMessageCallback() {
+                    @Override public void onMessage(WebMessagePort port, WebMessage message) {
+                        if (channel != ports[0] || web != view || !ORIGIN.equals(view.getUrl())) return;
+                        String raw = message.getData();
+                        if (raw == null || raw.length() > MAX_MESSAGE_CHARS) return;
+                        try {
+                            JSONArray request = new JSONArray(raw);
+                            if (request.length() == 3) dispatch(request.getString(0),
+                                request.getString(1), request.getJSONObject(2));
+                        } catch (org.json.JSONException ignored) { /* Unrecognized envelope. */ }
+                    }
+                });
+                view.postWebMessage(new WebMessage("giro-v1", new WebMessagePort[]{ports[1]}),
+                    Uri.parse("https://giro.local"));
+            }
+
             @Override public boolean onRenderProcessGone(WebView view, RenderProcessGoneDetail detail) {
                 if (web == view) showWebViewError();
                 return true;
@@ -100,10 +141,23 @@ public final class MainActivity extends Activity {
 
             @Override public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
                 Uri uri = request.getUrl();
-                if (!"https".equals(uri.getScheme()) || !"giro.local".equals(uri.getHost())) return missing();
-                String path = uri.getPath();
-                if (path == null || path.contains("..")) return missing();
-                if (path.equals("/")) path = "/index.html";
+                if (!"GET".equals(request.getMethod()) || !"https".equals(uri.getScheme())
+                    || !"giro.local".equals(uri.getEncodedAuthority())) return missing();
+                String path = uri.getEncodedPath();
+                if (request.isForMainFrame()) {
+                    if (!ORIGIN.equals(uri.toString())) return missing();
+                    Map<String,String> headers = new HashMap<>();
+                    headers.put("Content-Security-Policy", LOCAL_POLICY);
+                    headers.put("X-Content-Type-Options", "nosniff");
+                    headers.put("Referrer-Policy", "no-referrer");
+                    headers.put("Cache-Control", "no-store");
+                    try {
+                        return new WebResourceResponse("text/html", "UTF-8", 200, "OK", headers,
+                            getAssets().open("index.html"));
+                    } catch (IOException ignored) { return missing(); }
+                }
+                if (path == null || !path.matches("/(?:[a-zA-Z0-9_-]+/)*[a-zA-Z0-9_-]+[.](?:js|css|woff2|webp|jpg|png)"))
+                    return missing();
                 if (path.startsWith("/__portraits/")) {
                     java.io.File image = catalog.photo(path.substring("/__portraits/".length()));
                     if (image == null || !image.isFile()) return missing();
@@ -122,12 +176,24 @@ public final class MainActivity extends Activity {
                 }
             }
         });
-        web.addJavascriptInterface(new Bridge(), "GiroAndroid");
         setContentView(web);
         web.loadUrl(ORIGIN);
     }
 
+    private void closeChannel() {
+        WebMessagePort old = channel;
+        channel = null;
+        if (old != null) {
+            try { old.close(); } catch (IllegalStateException ignored) { }
+        }
+        if (musicPicker != null) {
+            musicPicker.onReceiveValue(null);
+            musicPicker = null;
+        }
+    }
+
     private void showWebViewError() {
+        closeChannel();
         WebView previous = web;
         web = null;
         LinearLayout panel = new LinearLayout(this);
@@ -174,6 +240,7 @@ public final class MainActivity extends Activity {
     }
 
     @Override protected void onDestroy() {
+        closeChannel();
         closeAuthorization();
         disk.shutdown();
         listenNetwork.shutdownNow();
@@ -185,123 +252,135 @@ public final class MainActivity extends Activity {
         super.onDestroy();
     }
 
-    private final class Bridge {
-        @JavascriptInterface public void request(String id, String action, String payload) {
-            if (!id.matches("[0-9]{1,9}")) return;
-            try {
-                JSONObject data = new JSONObject(payload);
-                switch (action) {
-                    case "info": execute(disk, id, () -> history.info()); break;
-                    case "page": execute(disk, id, () -> history.page(data.getLong("from"), data.getLong("until"),
-                        data.getLong("time"), data.getLong("id"))); break;
-                    case "saveGenre": execute(disk, id, () -> {
-                        history.setGenre(data.getString("artist"), data.getString("genre"), true);
-                        return true;
-                    }); break;
-                    case "clear": execute(listenNetwork, id, () -> {
-                        listenBrainz.disconnect();
-                        disk.submit(history::clear).get();
-                        return true;
-                    }); break;
-                    case "listenBrainzStatus": execute(listenNetwork, id, listenBrainz::status); break;
-                    case "listenBrainzConnect": execute(listenNetwork, id, () -> listenBrainz.sync(data.getString("user"), true)); break;
-                    case "listenBrainzSync": execute(listenNetwork, id, () -> listenBrainz.sync(null, data.optBoolean("manual"), data.optBoolean("all"))); break;
-                    case "listenBrainzNow": execute(listenNetwork, id, listenBrainz::playingNow); break;
-                    case "listenBrainzDisconnect": execute(listenNetwork, id, listenBrainz::disconnect); break;
-                    case "spotifyStatus": execute(network, id, () -> spotify.status()); break;
-                    case "recent": execute(network, id, () -> spotify.recent()); break;
-                    case "nvidiaStatus": execute(chatNetwork, id, () -> nvidia.status()); break;
-                    case "nvidiaConfigure": execute(chatNetwork, id, () -> nvidia.configure(data)); break;
-                    case "nvidiaRemove": execute(chatNetwork, id, () -> nvidia.remove()); break;
-                    case "nvidiaTest": execute(chatNetwork, id, () -> nvidia.test(data)); break;
-                    case "nvidiaComplete": execute(chatNetwork, id, () -> nvidia.complete(data)); break;
-                    case "suggestGenres": execute(catalogExecutor, id, () -> suggestGenres(data.getString("artist"))); break;
-                    case "discography": execute(catalogExecutor, id, () -> catalog.discography(data.getString("artist"),
-                        data.optString("title"), data.optString("album"))); break;
-                    case "artistCatalog": execute(catalogExecutor, id, () -> catalog.artist(data.getString("artist"),
-                        data.optString("title"), data.optString("album"))); break;
-                    case "artwork": execute(artworkExecutor, id, () -> catalog.artwork(data.getString("kind"),
-                        data.getString("artist"), data.optString("title"), data.optString("album"), data.optBoolean("retry"), data.optBoolean("cachedOnly"))); break;
-                    case "catalogKeysStatus": execute(catalogExecutor, id, () -> catalog.keyStatus()); break;
-                    case "catalogKeysSave": execute(catalogExecutor, id, () -> catalog.setKeys(data)); break;
-                    case "shareText": runOnUiThread(() -> {
-                        try {
-                            String text = data.optString("text").trim();
-                            if (text.isEmpty() || text.length() > 2500) throw new IOException("Texto indisponível.");
-                            Intent share = new Intent(Intent.ACTION_SEND).setType("text/plain")
-                                .putExtra(Intent.EXTRA_TEXT, text);
-                            startActivity(Intent.createChooser(share, "Compartilhar pelo Android"));
-                            deliver(id, true, true);
-                        } catch (Exception error) { deliver(id, false, message(error)); }
-                    }); break;
-                    case "trackCatalog": execute(catalogExecutor, id, () -> catalog.recording(data.getString("title"),
-                        data.getString("artist"), data.optString("album"))); break;
-                    case "disconnect": execute(network, id, () -> {
-                        closeAuthorization();
-                        spotify.disconnect();
-                        return spotify.status();
-                    }); break;
-                    case "connect": runOnUiThread(() -> {
-                        try {
-                            startAuthorization(data.optString("client").trim());
-                            deliver(id, true, true);
-                        } catch (Exception error) { deliver(id, false, message(error)); }
-                    }); break;
-                    case "cancelSpotify": runOnUiThread(() -> {
-                        closeAuthorization();
+    private void dispatch(String id, String action, JSONObject data) {
+        if (!id.matches("[0-9]{1,9}")) return;
+        try {
+            switch (action) {
+                case "info": execute(disk, id, () -> history.info()); break;
+                case "page": execute(disk, id, () -> history.page(data.getLong("from"), data.getLong("until"),
+                    data.getLong("time"), data.getLong("id"))); break;
+                case "saveGenre": execute(disk, id, () -> {
+                    history.setGenre(data.getString("artist"), data.getString("genre"), true);
+                    return true;
+                }); break;
+                case "clear": execute(listenNetwork, id, () -> {
+                    listenBrainz.disconnect();
+                    disk.submit(history::clear).get();
+                    return true;
+                }); break;
+                case "listenBrainzStatus": execute(listenNetwork, id, listenBrainz::status); break;
+                case "listenBrainzConnect": execute(listenNetwork, id, () -> listenBrainz.sync(data.getString("user"), true)); break;
+                case "listenBrainzSync": execute(listenNetwork, id, () -> listenBrainz.sync(null, data.optBoolean("manual"), data.optBoolean("all"))); break;
+                case "listenBrainzNow": execute(listenNetwork, id, listenBrainz::playingNow); break;
+                case "listenBrainzDisconnect": execute(listenNetwork, id, listenBrainz::disconnect); break;
+                case "spotifyStatus": execute(network, id, () -> spotify.status()); break;
+                case "recent": execute(network, id, () -> spotify.recent()); break;
+                case "nvidiaStatus": execute(chatNetwork, id, () -> nvidia.status()); break;
+                case "nvidiaConfigure": execute(chatNetwork, id, () -> nvidia.configure(data)); break;
+                case "nvidiaRemove": execute(chatNetwork, id, () -> nvidia.remove()); break;
+                case "nvidiaTest": execute(chatNetwork, id, () -> nvidia.test(data)); break;
+                case "nvidiaComplete": execute(chatNetwork, id, () -> nvidia.complete(data)); break;
+                case "suggestGenres": execute(catalogExecutor, id, () -> suggestGenres(data.getString("artist"))); break;
+                case "discography": execute(catalogExecutor, id, () -> catalog.discography(data.getString("artist"),
+                    data.optString("title"), data.optString("album"))); break;
+                case "artistCatalog": execute(catalogExecutor, id, () -> catalog.artist(data.getString("artist"),
+                    data.optString("title"), data.optString("album"))); break;
+                case "artwork": execute(artworkExecutor, id, () -> catalog.artwork(data.getString("kind"),
+                    data.getString("artist"), data.optString("title"), data.optString("album"), data.optBoolean("retry"), data.optBoolean("cachedOnly"))); break;
+                case "catalogKeysStatus": execute(catalogExecutor, id, () -> catalog.keyStatus()); break;
+                case "catalogKeysSave": execute(catalogExecutor, id, () -> catalog.setKeys(data)); break;
+                case "shareText": runOnUiThread(() -> {
+                    try {
+                        String text = data.optString("text").trim();
+                        if (text.isEmpty() || text.length() > 2500) throw new IOException("Texto indisponível.");
+                        Intent share = new Intent(Intent.ACTION_SEND).setType("text/plain")
+                            .putExtra(Intent.EXTRA_TEXT, text);
+                        startActivity(Intent.createChooser(share, "Compartilhar pelo Android"));
                         deliver(id, true, true);
-                    }); break;
-                    case "pick": runOnUiThread(() -> {
-                        try {
-                            Intent pick = new Intent(Intent.ACTION_OPEN_DOCUMENT);
-                            pick.addCategory(Intent.CATEGORY_OPENABLE);
-                            pick.setType("*/*");
-                            pick.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
-                            startActivityForResult(pick, FILE_PICKER);
-                            deliver(id, true, true);
-                        } catch (ActivityNotFoundException error) { deliver(id, false, "Seletor de arquivos indisponível."); }
-                    }); break;
-                    case "open": runOnUiThread(() -> {
-                        try {
-                            openDestination(data.optString("target"));
-                            deliver(id, true, true);
-                        } catch (Exception error) { deliver(id, false, message(error)); }
-                    }); break;
-                    case "copyRedirect": runOnUiThread(() -> {
-                        ClipboardManager clipboard = (ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
-                        clipboard.setPrimaryClip(ClipData.newPlainText("URI de redirecionamento Spotify", Spotify.REDIRECT));
+                    } catch (Exception error) { deliver(id, false, message(error)); }
+                }); break;
+                case "trackCatalog": execute(catalogExecutor, id, () -> catalog.recording(data.getString("title"),
+                    data.getString("artist"), data.optString("album"))); break;
+                case "disconnect": execute(network, id, () -> {
+                    closeAuthorization();
+                    spotify.disconnect();
+                    return spotify.status();
+                }); break;
+                case "connect": runOnUiThread(() -> {
+                    try {
+                        startAuthorization(data.optString("client").trim());
                         deliver(id, true, true);
-                    }); break;
-                    default: deliver(id, false, "Ação desconhecida.");
-                }
-            } catch (Exception error) {
-                deliver(id, false, message(error));
+                    } catch (Exception error) { deliver(id, false, message(error)); }
+                }); break;
+                case "cancelSpotify": runOnUiThread(() -> {
+                    closeAuthorization();
+                    deliver(id, true, true);
+                }); break;
+                case "pick": runOnUiThread(() -> {
+                    try {
+                        Intent pick = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+                        pick.addCategory(Intent.CATEGORY_OPENABLE);
+                        pick.setType("*/*");
+                        pick.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
+                        startActivityForResult(pick, FILE_PICKER);
+                        deliver(id, true, true);
+                    } catch (ActivityNotFoundException error) { deliver(id, false, "Seletor de arquivos indisponível."); }
+                }); break;
+                case "open": runOnUiThread(() -> {
+                    try {
+                        openDestination(data.optString("target"));
+                        deliver(id, true, true);
+                    } catch (Exception error) { deliver(id, false, message(error)); }
+                }); break;
+                case "copyRedirect": runOnUiThread(() -> {
+                    ClipboardManager clipboard = (ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
+                    clipboard.setPrimaryClip(ClipData.newPlainText("URI de redirecionamento Spotify", Spotify.REDIRECT));
+                    deliver(id, true, true);
+                }); break;
+                default: deliver(id, false, "Ação desconhecida.");
             }
+        } catch (Exception error) {
+            deliver(id, false, message(error));
         }
     }
 
     @Override protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
-        if (requestCode==4310 && musicPicker!=null) {
-            List<Uri> audio=new ArrayList<>();
-            if(resultCode==RESULT_OK && data!=null) {
-                ClipData clips=data.getClipData();
-                if(clips!=null) for(int i=0;i<clips.getItemCount();i++) audio.add(clips.getItemAt(i).getUri());
-                else if(data.getData()!=null) audio.add(data.getData());
-            }
-            audio.removeIf(u -> u==null || !"content".equals(u.getScheme()) ||
-                getPackageName().equals(u.getAuthority()));
-            musicPicker.onReceiveValue(audio.isEmpty()?null:audio.toArray(new Uri[0]));
-            musicPicker=null;
-            return;
-        }
-        if (requestCode != FILE_PICKER || resultCode != RESULT_OK || data == null) return;
+        if (requestCode != FILE_PICKER && requestCode != AUDIO_PICKER) return;
         List<Uri> files = new ArrayList<>();
-        ClipData selected = data.getClipData();
-        if (selected != null) {
-            for (int i = 0; i < selected.getItemCount(); i++) files.add(selected.getItemAt(i).getUri());
-        } else if (data.getData() != null) {
-            files.add(data.getData());
+        if (resultCode == RESULT_OK && data != null) {
+            ClipData clips = data.getClipData();
+            int count = clips == null ? 1 : clips.getItemCount();
+            if (count > MAX_SELECTION) {
+                android.widget.Toast.makeText(this, "Selecione até 100 arquivos por vez.",
+                    android.widget.Toast.LENGTH_LONG).show();
+            } else {
+                for (int i=0; i<count; i++) {
+                    Uri uri = clips == null ? data.getData() : clips.getItemAt(i).getUri();
+                    if (uri != null && "content".equals(uri.getScheme()) && uri.getAuthority() != null
+                        && !uri.getAuthority().isEmpty() && !getPackageName().equals(uri.getAuthority())
+                        && !files.contains(uri)) files.add(uri);
+                }
+            }
+        }
+        if (requestCode == AUDIO_PICKER) {
+            android.webkit.ValueCallback<Uri[]> callback = musicPicker;
+            if (callback == null) return;
+            disk.execute(() -> {
+                List<Uri> audio = new ArrayList<>();
+                for (Uri file : files) {
+                    try {
+                        String type = getContentResolver().getType(file);
+                        if (type != null && type.startsWith("audio/")) audio.add(file);
+                    } catch (RuntimeException ignored) { /* unavailable provider */ }
+                }
+                runOnUiThread(() -> {
+                    if (musicPicker != callback) return;
+                    musicPicker = null;
+                    callback.onReceiveValue(audio.isEmpty() ? null : audio.toArray(new Uri[0]));
+                });
+            });
+            return;
         }
         if (files.isEmpty()) return;
         emit("importStart", true);
@@ -496,13 +575,19 @@ public final class MainActivity extends Activity {
     }
 
     private void deliver(String id, boolean ok, Object value) {
-        String payload = value instanceof String ? JSONObject.quote((String) value) : String.valueOf(value);
-        javascript("window.giroReply(" + id + "," + ok + "," + payload + ")");
+        post(new JSONArray().put("reply").put(id).put(ok).put(value));
     }
 
     private void emit(String event, Object value) {
-        String payload = value instanceof String ? JSONObject.quote((String) value) : String.valueOf(value);
-        javascript("window.giroEvent(" + JSONObject.quote(event) + "," + payload + ")");
+        post(new JSONArray().put("event").put(event).put(value));
+    }
+
+    private void post(JSONArray data) {
+        String message = data.toString();
+        runOnUiThread(() -> {
+            if (!isDestroyed() && channel != null && web != null && ORIGIN.equals(web.getUrl()))
+                channel.postMessage(new WebMessage(message));
+        });
     }
 
     private void javascript(String code) {

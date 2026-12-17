@@ -2,7 +2,30 @@
 
 Diário musical para Android. Combine seu histórico exportado do Spotify com as escutas registradas pelo ListenBrainz e revisite artistas, faixas, álbuns e gêneros por dia, semana, mês ou ano.
 
-[**Baixar Giro 4.0.0 para Android**](https://github.com/pilot22751/giro/raw/refs/tags/v4.0.0/downloads/Giro.apk)
+**Prévia de segurança do Giro 4.0.2 para Android**
+
+Houve um alerta de antivírus no Windows ao baixar a versão 4.0.0. A causa ainda está em investigação. Esta prévia não foi testada pelo Microsoft Defender. Mantenha as proteções ativas e não instale arquivos sinalizados. Para ajudar a investigar, informe o nome da detecção e a versão do antivírus, sem dados pessoais.
+
+[APK da prévia para análise](https://github.com/pilot22751/giro/raw/refs/tags/v4.0.2/downloads/Giro.apk)
+
+### O que mudou
+
+- O app entrega o canal de comandos do Android somente à página principal local em `https://giro.local/`. As respostas de histórico e chat passam como dados JSON.
+- A interface do APK bloqueia quadros, conexões diretas da página à internet e recursos externos. O código Android continua fazendo as consultas aos serviços do Giro.
+- O seletor aceita até 100 documentos por vez. A importação verifica os endereços fornecidos pelo Android e o jogo de áudio confere o tipo de arquivo informado pelo provedor.
+- O pacote `fm.giro.plus` mantém a assinatura do Giro 4.0.0 e pede apenas a permissão de internet.
+
+### Verificação
+
+44 testes automatizados passaram. A interface foi exercitada em navegador com o canal Android simulado. Faltam validação em aparelho físico e confirmação do resultado no Microsoft Defender. O ClamAV 1.5.5 examinou o APK e seus 53 componentes sem apontar ameaças. Esse resultado é limitado ao mecanismo e à base utilizados.
+
+SHA-256 do APK
+`9ffb8de630a9dd2a616cc631fc03b60c2778b826e3af9fa46475170d52c75065`
+
+SHA-256 do certificado de assinatura
+`bc320098d1d9445c68c220d44b52bc681b69437723a912afe0ce348f2e99320f`
+
+## Giro 4
 
 **Mantenha o Giro 3.2 instalado.** A chave de assinatura anterior não estava disponível. O Giro 4 usa outro pacote Android (`fm.giro.plus`) e abre ao lado do anterior. Importe novamente o ZIP e reconecte o ListenBrainz em Biblioteca. XP, favoritos, cápsulas, configurações e chaves do app antigo permanecem nele.
 
@@ -20,8 +43,6 @@ Experimente “Gráfico de minutos por artista este mês” ou “Como seria sem
 ### Jogos
 
 Cinco modos com quatro dificuldades e XP. **Palavra musical** tem seis tentativas. **Em um segundo** usa dois ou mais arquivos de áudio escolhidos no aparelho, com até 40 MB cada. O nível Médio toca um segundo. **Disco ausente** usa seu histórico ou uma seleção de álbuns do MusicBrainz no Android. **Capa pixelada** aumenta a resolução a cada pista e exige capas disponíveis. **Verdade ou mentira** usa suas reproduções.
-
-SHA-256 do APK `1ba98ca0f053b885affea5d2ad893eaceb860045615e9fdfc328a0251ec604ad`
 
 ## Novidades no Giro 3.2
 
