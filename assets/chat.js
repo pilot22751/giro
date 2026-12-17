@@ -10,6 +10,7 @@ function chatReset() {
   if (chatRevision===revision) return;
   chatRevision=revision;
   chatLog.length=0;
+  if(typeof Pulse!=="undefined") Pulse.restore();
   lastChatPlan=null;
 }
 
@@ -501,13 +502,14 @@ function chatScreen() {
   chatReset();
   const online=nvidiaSettings?.enabled===true;
   const example=isDemo()?"Billie Eilish":model && model.artists[0] ? model.artists[0].name : "um artista";
-  const suggestions=["Quem mais subiu no ranking entre as semanas?",`Qual a porcentagem de streams de ${example}?`,
+  const suggestions=["Gráfico dos meus artistas este mês","Como seria sem "+example+"?","Quem mais subiu no ranking entre as semanas?",`Qual a porcentagem de streams de ${example}?`,
     "Qual foi meu dia recorde?", "Em qual dia da semana mais ouvi música?", "Qual foi minha maior pausa?",
     "Quais artistas descobri neste mês?"];
   return welcome("Chat musical",online?"Converse sobre sua música com a NVIDIA.":"Seu histórico responde, mesmo offline.")+listenNote(info)+insightDeck()+
     `<section class="chat-shell"><div class="chat-top"><span class="tile-icon">${icon("chat")}</span><div><h2>Conversa com o Giro</h2>
       <p>${online?"NVIDIA ativa · Estatísticas calculadas no aparelho":"Modo offline · Cálculos no aparelho"}</p></div>
       <div class="chat-tools">
+        ${button("Memória",null,"pulse","secondary small","memory",chatBusy)}
         ${native ? button("NVIDIA",null,"chat:nvidiaSettings","secondary small","",chatBusy) : ""}
         ${chatLog.length ? button("Nova conversa",null,"chat:clear","secondary small","",chatBusy) : ""}</div></div>
     <div class="chat-thread" role="log" aria-live="polite">${chatLog.length ? chatLog.map(entry=>{
@@ -516,7 +518,7 @@ function chatScreen() {
         return button(item.item.name,"right","row","secondary small",i);
       }).join("");
       const name=entry.role==="user"?"Você":entry.remote?"Giro · NVIDIA":"Giro";
-      return `<div class="chat-message ${entry.role}"><small>${name}</small><p>${esc(entry.text)}</p>
+      return `<div class="chat-message ${entry.role}"><small>${name}</small><p>${esc(entry.text)}</p>${entry.bars?Pulse.chart(entry.bars):""}
         ${entry.period ? `<span class="chat-scope">${esc(capital(entry.period))} · Cálculo local</span>`:""}
         ${entry.note ? `<span class="chat-scope">${esc(entry.note)}</span>`:""}
         ${entry.verifiedText && entry.verifiedText!==entry.text ? `<details class="chat-facts"><summary>Dados calculados pelo Giro</summary><p>${esc(entry.verifiedText)}</p></details>`:""}
@@ -567,7 +569,8 @@ async function sendChat(question) {
     const [archive,settings]=await Promise.all([completeHistory(),readNvidiaSettings().catch(()=>null)]);
     if (revision!==token) return;
     let plan=parseQuestion(question,archive), answer;
-    if (settings?.enabled) {
+    answer=Pulse.ask(question,archive,plan);
+    if (!answer && settings?.enabled) {
       userMessage.remote=true;
       try {
         const result=await nvidiaResponse(question,plan,archive,token);
@@ -577,9 +580,10 @@ async function sendChat(question) {
         if (revision!==token) return;
         answer=offlineNvidiaAnswer(chatAnswer(plan,archive,question),error);
       }
-    } else answer=chatAnswer(plan,archive,question);
+    } else if(!answer) answer=chatAnswer(plan,archive,question);
     if (!["unsupported","invalidDate","missingComparison"].includes(plan.metric)) lastChatPlan=plan;
     chatLog.push({role:"assistant",...answer});
+    Pulse.save();
   } catch (error) {
     if (revision===token) chatLog.push({role:"assistant",text:error.message});
   } finally {
@@ -597,6 +601,7 @@ async function chatAction(action,value) {
   else if (action==="clear" && !chatBusy) {
     chatLog.length=0;
     lastChatPlan=null;
+    Pulse.save();
     renderChatUpdate();
   }
 }

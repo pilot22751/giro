@@ -21,7 +21,7 @@ import java.util.Set;
 import java.util.Locale;
 
 final class Catalog {
-    static final String AGENT = "GiroMusical/3.2 (https://github.com/pilot22751/giro)";
+    static final String AGENT = "GiroMusical/4.0 (https://github.com/pilot22751/giro)";
     private static final String MB = "https://musicbrainz.org/ws/2/";
     private static final String CAA = "https://coverartarchive.org/";
     private static final String COMMONS = "https://commons.wikimedia.org/w/api.php";
@@ -45,6 +45,28 @@ final class Catalog {
     JSONObject keyStatus() throws Exception { return keys.status(); }
 
     synchronized JSONObject setKeys(JSONObject values) throws Exception { return keys.configure(values); }
+
+    JSONObject discography(String name, String title, String album) throws Exception {
+        String link = artist(name, title, album).optString("catalog");
+        String id = link.substring(link.lastIndexOf('/')+1);
+        if (!validId(id)) return new JSONObject();
+        String cache = digest("albums-v1/" + id);
+        JSONObject saved = read(cache);
+        if (saved != null) return saved;
+        JSONArray groups = mb("release-group?artist=" + id + "&type=album&limit=100&fmt=json")
+            .optJSONArray("release-groups");
+        JSONArray albums = new JSONArray();
+        if (groups != null) for (int i=0; i<groups.length(); i++) {
+            JSONObject item=groups.optJSONObject(i);
+            if (item==null || !"Album".equals(item.optString("primary-type"))) continue;
+            JSONArray secondary=item.optJSONArray("secondary-types");
+            if (secondary!=null && secondary.length()>0) continue;
+            String date=item.optString("first-release-date"), text=item.optString("title").trim();
+            if (date.length()>=4 && !text.isEmpty())
+                albums.put(new JSONObject().put("name",text).put("date",date));
+        }
+        return save(cache, new JSONObject().put("albums",albums));
+    }
 
     JSONObject artist(String artist) throws Exception {
         return artist(artist, "", "");

@@ -117,7 +117,7 @@ function gameLobby() {
     </section>`+
     (activeGame && !activeGame.result ? `<section class="panel"><div class="panel-head"><div><h2>Partida em andamento</h2>
       <p>${gameModes[activeGame.type].name}${levelSuffix(activeGame)} · ${esc(activeGame.label)}</p></div>${button("Retomar","arrow","games:resume","primary small")}</div></section>` : "")+
-    gameGroups.map(group=>`<section class="game-group"><h2>${group.name}</h2><div class="game-modes ${group.types.length===2?"arcade-featured":""}">${group.types.map(type=>{
+    Bonus.menu()+gameGroups.map(group=>`<section class="game-group"><h2>${group.name}</h2><div class="game-modes ${group.types.length===2?"arcade-featured":""}">${group.types.map(type=>{
       const {name,icon:mark,text}=gameModes[type];
       return `<article class="game-mode game-mode-${type}"><span class="tile-icon">${icon(mark)}</span>
         <h3>${name}</h3><p>${text}${type==="chain"&&score.bestChain?`<small class="arcade-record">Recorde · ${score.bestChain} em sequência</small>`:""}</p>${button("Escolher modo","right","games:setup","secondary small",type)}</article>`;

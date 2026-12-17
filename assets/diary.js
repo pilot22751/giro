@@ -134,6 +134,7 @@ function home() {
     ${isDemo()?'<button type="button" class="data-label demo" data-act="tab" data-v="library">Dados de exemplo</button>':""}</div>
     ${periodBar(false)}</div>${listenNote(model)}
     <div class="overview">${diaryHero()}${model.total?diaryStats(diaryBins):""}</div>
+    ${model.total?Pulse.shelf():""}
     ${model.total?topArtists()+`<div class="diary-panels">
       ${rhythmPlot(diaryBins)}
       <section class="panel"><div class="section-head"><h2>Escutas recentes</h2>

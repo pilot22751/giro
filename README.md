@@ -2,7 +2,26 @@
 
 Diário musical para Android. Combine seu histórico exportado do Spotify com as escutas registradas pelo ListenBrainz e revisite artistas, faixas, álbuns e gêneros por dia, semana, mês ou ano.
 
-[Baixar Giro 3.2.0 para Android](https://github.com/pilot22751/giro/raw/refs/tags/v3.2.0/downloads/Giro.apk)
+[**Baixar Giro 4.0.0 para Android**](https://github.com/pilot22751/giro/raw/refs/tags/v4.0.0/downloads/Giro.apk)
+
+**Mantenha o Giro 3.2 instalado.** A chave de assinatura anterior não estava disponível. O Giro 4 usa outro pacote Android (`fm.giro.plus`) e abre ao lado do anterior. Importe novamente o ZIP e reconecte o ListenBrainz em Biblioteca. XP, favoritos, cápsulas, configurações e chaves do app antigo permanecem nele.
+
+### Início → Seu universo
+
+- DNA e personalidade musical, recordes, índice de obsessão, projeção de ranking para 90 dias e apostas nas próximas favoritas. As projeções usam o histórico recente e as classificações seguem regras locais.
+- Idade média de faixas distintas com ano conhecido. No Android, consulte até dez por lote no MusicBrainz. A cobertura depende do catálogo e os resultados ficam na sessão.
+- Escutas neste horário em outros anos, aniversários, eras automáticas, seleção da vida em texto compartilhável e antigas favoritas há pelo menos um ano sem tocar.
+- Giro Roast, simulação sem um artista e relatório semanal. O início mostra avisos de aniversários e da semana concluída ao abrir o app. Não há notificações em segundo plano.
+
+### Chat
+
+Experimente “Gráfico de minutos por artista este mês” ou “Como seria sem SZA?”. Os gráficos usam rankings por artista, faixa, álbum ou gênero. Em **Memória**, ative o armazenamento local das últimas 20 mensagens de texto e de uma preferência. Experimente “Lembre que gosto de samba” e “Do que eu gosto?”. Desativar apaga os dados salvos da conversa.
+
+### Jogos
+
+Cinco modos com quatro dificuldades e XP. **Palavra musical** tem seis tentativas. **Em um segundo** usa dois ou mais arquivos de áudio escolhidos no aparelho, com até 40 MB cada. O nível Médio toca um segundo. **Disco ausente** usa seu histórico ou uma seleção de álbuns do MusicBrainz no Android. **Capa pixelada** aumenta a resolução a cada pista e exige capas disponíveis. **Verdade ou mentira** usa suas reproduções.
+
+SHA-256 do APK `1ba98ca0f053b885affea5d2ad893eaceb860045615e9fdfc328a0251ec604ad`
 
 ## Novidades no Giro 3.2
 
@@ -14,7 +33,7 @@ Diário musical para Android. Combine seu histórico exportado do Spotify com as
 - **Chat offline** responde a perguntas como “Qual foi minha maior sequência de dias ouvindo música?” e “Qual foi meu mês recorde?”.
 - **Sincronização** prioriza correspondências exatas quando há repetições próximas e reconhece uma escuta que volta com dados mais completos. A busca de capas também leva em conta edições deluxe e remasterizadas.
 
-## Como escolher a dificuldade
+## Como escolher a dificuldade nos jogos da versão 3.2
 
 Em **Jogos**, toque em **Escolher modo**, selecione o nível e toque em **Iniciar partida**. Cada jogo começa no **Médio** e lembra a última escolha neste dispositivo. O Blind Ranking mantém cinco posições nas categorias artistas, faixas e álbuns.
 
@@ -36,7 +55,7 @@ Se houver poucas músicas, datas ou imagens disponíveis, as rodadas podem ter m
 - **Histórico combinado** para gráficos, rankings, recaps, jogos, chat e páginas de artistas, faixas e álbuns. A Biblioteca mostra o total por origem e a última sincronização. A faixa em andamento aparece separada quando o ListenBrainz a disponibiliza.
 - **Cápsula do Tempo** com o mesmo dia em anos anteriores, marcos no seu ranking pessoal, faixas que saíram da sua rotação e artistas recém-descobertos. Guarde uma seleção musical e uma mensagem para reabrir em 7, 30, 90 ou 365 dias.
 - **Recaps visuais** por dia, semana, mês e ano, com arquivo por calendário e compartilhamento de resumo.
-- **Dez jogos** baseados no histórico. Jogue Blind Ranking de artistas, faixas e álbuns, Quiz musical, Duelo de escutas, Reconheça a capa, Linha do tempo, Qual veio depois?, Memória musical, Palpite de minutos, Artista secreto e Mais ou menos. Há desafios de três períodos, XP, níveis e conquistas guardados no aparelho.
+- **Quinze jogos** baseados no histórico. Jogue Blind Ranking de artistas, faixas e álbuns, Quiz musical, Duelo de escutas, Reconheça a capa, Linha do tempo, Qual veio depois?, Memória musical, Palpite de minutos, Artista secreto e Mais ou menos, além dos cinco modos da versão 4. Há desafios de três períodos, XP, níveis e conquistas guardados no aparelho.
 - **Chat musical** com perguntas em português sobre participação, tempo ouvido, horários, álbuns, comparações entre datas e mudanças de posição nos rankings. O modo offline interpreta as consultas com regras locais. No Android, o modo NVIDIA pode interpretar e redigir respostas usando os cálculos do Giro.
 - **Artistas, faixas e álbuns** com participação no histórico, primeiras e últimas escutas, rankings, favoritos e reproduções individuais. Na Biblioteca, veja os álbuns que você avaliou.
 - **Análise** com relógio de 24 horas, mapa semanal, evolução diária e acumulada, gráficos por gênero, participação por artista e médias por dia. Os indicadores de pulos, modo aleatório e escuta offline usam os registros que incluem esses campos.

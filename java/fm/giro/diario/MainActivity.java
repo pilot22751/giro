@@ -48,6 +48,7 @@ public final class MainActivity extends Activity {
     private final ExecutorService listenNetwork = Executors.newSingleThreadExecutor();
     private ListenBrainz listenBrainz;
     private WebView web;
+    private android.webkit.ValueCallback<Uri[]> musicPicker;
     private History history;
     private Spotify spotify;
     private NvidiaChat nvidia;
@@ -78,6 +79,15 @@ public final class MainActivity extends Activity {
         web.getSettings().setAllowFileAccess(false);
         web.getSettings().setAllowContentAccess(false);
         web.getSettings().setTextZoom(100);
+        web.setWebChromeClient(new android.webkit.WebChromeClient() {
+            @Override public boolean onShowFileChooser(WebView view, android.webkit.ValueCallback<Uri[]> callback, FileChooserParams params) {
+                if (musicPicker != null) return false;
+                Intent pick = new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("audio/*")
+                    .addCategory(Intent.CATEGORY_OPENABLE).putExtra(Intent.EXTRA_ALLOW_MULTIPLE,true);
+                try { startActivityForResult(pick, 4310); musicPicker=callback; return true; }
+                catch (RuntimeException error) { return false; }
+            }
+        });
         web.setWebViewClient(new WebViewClient() {
             @Override public boolean onRenderProcessGone(WebView view, RenderProcessGoneDetail detail) {
                 if (web == view) showWebViewError();
@@ -206,6 +216,8 @@ public final class MainActivity extends Activity {
                     case "nvidiaTest": execute(chatNetwork, id, () -> nvidia.test(data)); break;
                     case "nvidiaComplete": execute(chatNetwork, id, () -> nvidia.complete(data)); break;
                     case "suggestGenres": execute(catalogExecutor, id, () -> suggestGenres(data.getString("artist"))); break;
+                    case "discography": execute(catalogExecutor, id, () -> catalog.discography(data.getString("artist"),
+                        data.optString("title"), data.optString("album"))); break;
                     case "artistCatalog": execute(catalogExecutor, id, () -> catalog.artist(data.getString("artist"),
                         data.optString("title"), data.optString("album"))); break;
                     case "artwork": execute(artworkExecutor, id, () -> catalog.artwork(data.getString("kind"),
@@ -270,6 +282,19 @@ public final class MainActivity extends Activity {
 
     @Override protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode==4310 && musicPicker!=null) {
+            List<Uri> audio=new ArrayList<>();
+            if(resultCode==RESULT_OK && data!=null) {
+                ClipData clips=data.getClipData();
+                if(clips!=null) for(int i=0;i<clips.getItemCount();i++) audio.add(clips.getItemAt(i).getUri());
+                else if(data.getData()!=null) audio.add(data.getData());
+            }
+            audio.removeIf(u -> u==null || !"content".equals(u.getScheme()) ||
+                getPackageName().equals(u.getAuthority()));
+            musicPicker.onReceiveValue(audio.isEmpty()?null:audio.toArray(new Uri[0]));
+            musicPicker=null;
+            return;
+        }
         if (requestCode != FILE_PICKER || resultCode != RESULT_OK || data == null) return;
         List<Uri> files = new ArrayList<>();
         ClipData selected = data.getClipData();

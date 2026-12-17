@@ -1,11 +1,11 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
-    package="fm.giro.diario" android:versionCode="7" android:versionName="3.2.0">
+    package="fm.giro.plus" android:versionCode="8" android:versionName="4.0.0">
     <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="34" />
     <uses-permission android:name="android.permission.INTERNET"/>
     <queries><package android:name="com.spotify.music"/></queries>
-    <application android:label="Giro" android:icon="@drawable/ic_giro" android:roundIcon="@drawable/ic_giro"
+    <application android:label="Giro 4" android:icon="@drawable/ic_giro" android:roundIcon="@drawable/ic_giro"
         android:theme="@style/AppTheme" android:allowBackup="false" android:usesCleartextTraffic="false">
-        <activity android:name=".MainActivity" android:exported="true"
+        <activity android:name="fm.giro.diario.MainActivity" android:exported="true"
             android:configChanges="orientation|screenLayout|screenSize|keyboardHidden"
             android:windowSoftInputMode="adjustResize">
             <intent-filter>

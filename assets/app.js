@@ -21,7 +21,7 @@ const capital = (s) => s ? s.charAt(0).toLocaleUpperCase("pt-BR") + s.slice(1) :
 const plural = (n, single, many) => `${count.format(n)} ${n === 1 ? single : many}`;
 const periods = {day:"Dia", week:"Semana", month:"Mês", year:"Ano", all:"Tudo"};
 const nouns = {artists:"Artistas", tracks:"Faixas", albums:"Álbuns", genres:"Gêneros", history:"Histórico"};
-const apkUrl="https://github.com/pilot22751/giro/raw/refs/tags/v3.2.0/downloads/Giro.apk";
+const apkUrl="https://github.com/pilot22751/giro/raw/refs/tags/v4.0.0/downloads/Giro.apk";
 const navItems = [["home","Início","home"], ["explore","Explorar","compass"], ["recap","Recaps","spark"], ["analysis","Análise","bars"], ["games","Jogos","game"], ["chat","Chat","chat"], ["library","Biblioteca","library"]];
 const paths = {
   play:'<path fill="currentColor" stroke="none" d="M6 4.9c0-1.5 1.5-2.2 2.8-1.5l12 7.1a1.7 1.7 0 0 1 0 3l-12 7.1C7.5 21.3 6 20.6 6 19.1z"/>',
@@ -245,7 +245,7 @@ function makeModel(data) {
     list[name] = [...groups[name].values()].sort((a,b) => b.count-a.count || b.ms-a.ms || a.name.localeCompare(b.name,"pt-BR"));
   }
   const hour = hours.indexOf(Math.max(...hours));
-  return {...list, ms, tagged, live, estimated, unknown, hour, dates:dates.size, total:data.length};
+  return {...list, ms, tagged, live, estimated, unknown, hour, hours, dates:dates.size, total:data.length};
 }
 
 function barsFor(data) {
@@ -694,6 +694,8 @@ window.giroEvent = (name,payload) => {
 };
 
 async function action(name, v) {
+  if(name==="pulse") return Pulse.open(v);
+  if(name==="bonus") return Bonus.run(v);
   if (name.startsWith("studio:")) return studioAction(name.slice(7),v);
   if (name.startsWith("chat:")) return chatAction(name.slice(5),v);
   if (name.startsWith("games:")) return gameAction(name.slice(6),v);
@@ -808,6 +810,8 @@ async function action(name, v) {
         button("Cancelar",null,"close","secondary small")+button("Apagar",null,"clear","danger small"));break;
     case "clear":
       if(importBusy) return;
+      localStorage.removeItem(memoryStore("dialogue"));
+      localStorage.removeItem(memoryStore("taste"));
       if (native) { await call("clear");resetListen(); }
       else { await clearBrowserRows();browserRows=[]; }
       invalidateGame();
