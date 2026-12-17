@@ -62,6 +62,8 @@ function paintListenPanel() {
   if (!panel || state.tab!=="library" || entityView()) return;
   const open=$("details",panel)?.open;
   panel.outerHTML=listenPanel();
+  const personal=$(".personal");
+  if(personal)personal.outerHTML=Personal.shelf();
   if (open) $("#listen-panel details").open=true;
   hydrateArtwork();
 }
@@ -143,7 +145,7 @@ async function syncListens(manual=false,user="",all=false) {
     listenStatus=result.status;
     if ((user || isDemo()) && listenStatus.user) invalidateGame();
     listenDraft="";
-    if (result.added || result.updated || user || (isDemo() && listenStatus.user)) {
+    if (localStorage.getItem("giro-periodic")==="on" || result.added || result.updated || user || (isDemo() && listenStatus.user)) {
       await refreshListens(epoch);
     }
     const labels=[];
@@ -184,6 +186,8 @@ function resetListen() {
 async function disconnectListen() {
   if (listenBusy) return;
   await call("listenBrainzDisconnect");
+  await call("periodic",{enabled:false});
+  localStorage.removeItem("giro-periodic");
   resetListen();
   paintListenPanel();
   toast("ListenBrainz desconectado. As escutas continuam no aparelho.");

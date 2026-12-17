@@ -3,7 +3,7 @@
 const $ = (selector, root = document) => root.querySelector(selector);
 const main = $("#main");
 const dialog = $("#dialog");
-const native = !!window.GiroAndroid;
+const native = window.location?.origin === "https://giro.local";
 const dateFormat = (settings) => new Intl.DateTimeFormat("pt-BR", settings);
 const fullDay = dateFormat({day:"numeric", month:"long", year:"numeric"});
 const monthName = dateFormat({month:"long"});
@@ -21,7 +21,7 @@ const capital = (s) => s ? s.charAt(0).toLocaleUpperCase("pt-BR") + s.slice(1) :
 const plural = (n, single, many) => `${count.format(n)} ${n === 1 ? single : many}`;
 const periods = {day:"Dia", week:"Semana", month:"Mês", year:"Ano", all:"Tudo"};
 const nouns = {artists:"Artistas", tracks:"Faixas", albums:"Álbuns", genres:"Gêneros", history:"Histórico"};
-const apkUrl="https://github.com/pilot22751/giro/raw/refs/tags/v4.0.0/downloads/Giro.apk";
+const apkUrl="https://github.com/pilot22751/giro/raw/refs/tags/v4.0.2/downloads/Giro.apk";
 const navItems = [["home","Início","home"], ["explore","Explorar","compass"], ["recap","Recaps","spark"], ["analysis","Análise","bars"], ["games","Jogos","game"], ["chat","Chat","chat"], ["library","Biblioteca","library"]];
 const paths = {
   play:'<path fill="currentColor" stroke="none" d="M6 4.9c0-1.5 1.5-2.2 2.8-1.5l12 7.1a1.7 1.7 0 0 1 0 3l-12 7.1C7.5 21.3 6 20.6 6 19.1z"/>',
@@ -58,8 +58,7 @@ const paths = {
 };
 const icon = (n) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths[n] || paths.music}</svg>`;
 const palette = [["#245a3d","#baf3ce"],["#455534","#def0ae"],["#2a5751","#a5ebe1"],["#3a5845","#d3edda"],["#22513c","#9ee9c2"],["#536044","#e1f0c2"]];
-const pending = new Map();
-let command = 0;
+
 let toastTimer;
 let revision = 0;
 let model;
@@ -84,19 +83,8 @@ let state = {tab:"home", period:"month", at:midnight(now()), explore:"artists", 
 
 function call(action, data = {}) {
   if (!native) return Promise.reject(new Error("Disponível no app Android."));
-  return new Promise((resolve, reject) => {
-    const id = ++command;
-    pending.set(id, {resolve, reject});
-    GiroAndroid.request(String(id), action, JSON.stringify(data));
-  });
+  return GiroChannel.request(action,data);
 }
-window.giroReply = (id, ok, payload) => {
-  const next = pending.get(id);
-  if (!next) return;
-  pending.delete(id);
-  if (ok) next.resolve(payload);
-  else next.reject(new Error(payload));
-};
 
 function toast(message) {
   const box = $("#toast");
@@ -467,7 +455,7 @@ function library() {
       <span class="spotify-label">${icon("spotify")} Spotify</span></div>
       ${list ? `<ol class="history-list">${list}</ol>` : empty("Sem reproduções recentes","Toque uma faixa no Spotify e atualize a consulta.")}</section>`;
   }
-  return welcome("Biblioteca","Importe seu histórico e gerencie suas conexões.") + collectionShelf() +
+  return welcome("Biblioteca","Importe seu histórico e gerencie suas conexões.") + Personal.shelf() + collectionShelf() +
     `<div class="library-grid">
     <section class="panel library-card"><span class="tile-icon">${icon("upload")}</span><h2>Histórico do Spotify</h2>
       <p>Selecione um ZIP de exportação ou os JSON de histórico comum e estendido. O histórico estendido também traz os álbuns.</p>
@@ -677,7 +665,7 @@ async function importDone(result) {
   await refresh();
   toast(libraryStatus);
 }
-window.giroEvent = (name,payload) => {
+function giroEvent(name,payload) {
   if (name==="importStart") {
     importBusy=true;
     libraryStatus="";
@@ -694,6 +682,7 @@ window.giroEvent = (name,payload) => {
 };
 
 async function action(name, v) {
+  if(name==="personal")return Personal.run(v);
   if(name==="pulse") return Pulse.open(v);
   if(name==="bonus") return Bonus.run(v);
   if (name.startsWith("studio:")) return studioAction(name.slice(7),v);
@@ -812,8 +801,9 @@ async function action(name, v) {
       if(importBusy) return;
       localStorage.removeItem(memoryStore("dialogue"));
       localStorage.removeItem(memoryStore("taste"));
-      if (native) { await call("clear");resetListen(); }
+      if (native) { await call("clear");await call("periodic",{enabled:false});localStorage.removeItem("giro-periodic");resetListen(); }
       else { await clearBrowserRows();browserRows=[]; }
+      Atlas.clear();trackCatalog.clear();releaseDates.clear();localStorage.removeItem("giro-years");
       invalidateGame();
       searchHits=[];rows=[];model=null;lifetimeMemo=null;viewCache=null;compareMemo=null;
       chatLog.length=0;lastChatPlan=null;
@@ -901,8 +891,16 @@ window.giroBack=()=>{
   return false;
 };
 (async () => {
-  nav();
   main.innerHTML=loading();
+  if (native) {
+    try { await GiroChannel.connect(giroEvent); }
+    catch (error) {
+      main.innerHTML=empty("Não foi possível iniciar o Giro",error.message);
+      main.setAttribute("aria-busy","false");
+      return;
+    }
+  }
+  nav();
   try {
     if (!native) browserRows=await loadBrowserRows();
     await readInfo();

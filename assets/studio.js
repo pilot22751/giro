@@ -2,6 +2,17 @@
 
 const artistCatalog = new Map();
 const trackCatalog = new Map();
+const releaseDates = new Map();
+try {
+  for(const [id,date] of JSON.parse(localStorage.getItem("giro-years")||"[]"))releaseDates.set(id,date);
+} catch {}
+function cacheRecording(id,result){
+  trackCatalog.set(id,result);
+  if(!result.release)return;
+  releaseDates.set(id,result.release);
+  while(releaseDates.size>5000)releaseDates.delete(releaseDates.keys().next().value);
+  try{localStorage.setItem("giro-years",JSON.stringify([...releaseDates]));}catch{}
+}
 const includedPortraits = new Map(Object.entries(giroPortraits).map(([name,value]) => [GiroAnalytics.norm(name),value]));
 const WEEKDAYS = ["Seg","Ter","Qua","Qui","Sex","Sáb","Dom"];
 const PERCENT = new Intl.NumberFormat("pt-BR",{style:"percent",maximumFractionDigits:1});
@@ -76,7 +87,7 @@ async function resolveEntityMetadata(view, retry=false) {
   if (kind==="tracks" && (!trackCatalog.has(item.id) || retry)) {
     trackCatalog.set(item.id,{pending:true});
     call("trackCatalog",{title:item.name,artist,album:item.entry[4]})
-      .then(result=>trackCatalog.set(item.id,result)).catch(()=>trackCatalog.set(item.id,{failed:true})).finally(redraw);
+      .then(result=>cacheRecording(item.id,result)).catch(()=>trackCatalog.set(item.id,{failed:true})).finally(redraw);
   }
   await changed;redraw();
 }

@@ -2,7 +2,26 @@
 
 Diário musical para Android. Combine seu histórico exportado do Spotify com as escutas registradas pelo ListenBrainz e revisite artistas, faixas, álbuns e gêneros por dia, semana, mês ou ano.
 
-[**Baixar Giro 4.0.0 para Android**](https://github.com/pilot22751/giro/raw/refs/tags/v4.0.0/downloads/Giro.apk)
+## Giro 4.1 Teste
+
+[Baixar APK de teste](downloads/Giro-4.1-teste.apk) · Android 8 ou superior
+
+O pacote `fm.giro.personal.preview` usa assinatura de teste e instala ao lado do Giro 4. Mantenha a instalação anterior. Importe o ZIP e reconecte o ListenBrainz para ver seu histórico real. Versões anteriores sem exportador não conseguem transferir o perfil diretamente.
+
+- **Biblioteca → Meu Giro** reúne o mapa por país e continente, oito conquistas, uma seleção para redescobrir músicas, o DNA anual, o tema AMOLED e o backup. Dados de exemplo e dados reais são separados.
+- O mapa consulta até dez artistas por vez mediante ação do usuário. O país associado pelo MusicBrainz pode diferir do local de nascimento. A lista inclui países pequenos sem contorno no mapa simplificado. Base cartográfica de domínio público [Natural Earth](https://www.naturalearthdata.com/).
+- O backup JSON sem criptografia contém dados pessoais, inclusive notas, referências a faixas, perfil, avaliações, favoritos, cápsulas e progresso. Guarde em local privado. A restauração substitui o perfil do modo correspondente após confirmação. Histórico completo, chat, chaves e conexões ficam de fora.
+- A sincronização silenciosa do ListenBrainz é opcional. Quando ativada, o Android agenda consultas aproximadamente a cada hora em rede sem franquia e com bateria suficiente. A permissão de reinicialização mantém a agenda. O horário depende do sistema.
+- **Seu universo → Previsões** compara janelas de 7, 30 e 90 dias. A cobertura indica dias com registros. **Idade musical** mantém até 5 mil datas localmente.
+- Pergunte ao chat “Qual foi minha maior mudança de gosto?”, “Qual música representa cada ano?” ou “Crie uma playlist de 2022”. A seleção é local e não altera o Spotify.
+
+Inclui as proteções do canal local da prévia 4.0.2. Houve relato de alerta de antivírus na versão 4.0.0. Esta compilação não passou por análise do Defender. Mantenha as proteções ativas e não instale arquivos sinalizados.
+
+SHA-256 da prévia `20fd191c5b510ac173e971d33c1834f8839899b66681017799df74c2c9fbb304`
+
+Para reproduzir a prévia com o SDK indicado em `build.sh`, execute `bash build-preview.sh`. O APK sai em `build/Giro-4.1-teste.apk`. Preserve a chave de teste e sua senha fora do repositório para atualizar a mesma instalação. Execute os testes com `node --test tests/*.test.cjs`.
+
+## Histórico da versão 4.0.0
 
 **Mantenha o Giro 3.2 instalado.** A chave de assinatura anterior não estava disponível. O Giro 4 usa outro pacote Android (`fm.giro.plus`) e abre ao lado do anterior. Importe novamente o ZIP e reconecte o ListenBrainz em Biblioteca. XP, favoritos, cápsulas, configurações e chaves do app antigo permanecem nele.
 

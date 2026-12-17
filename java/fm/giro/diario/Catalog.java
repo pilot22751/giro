@@ -74,7 +74,7 @@ final class Catalog {
 
     JSONObject artist(String artist, String track, String album) throws Exception {
         requireTerm(artist);
-        String cacheKey = digest("artist-v3/" + History.normalize(artist));
+        String cacheKey = digest("artist-v4/" + History.normalize(artist));
         String missKey = digest(cacheKey + "/" + History.normalize(track) + "/" + History.normalize(album));
         JSONObject saved = read(cacheKey);
         if (saved != null) return saved;
@@ -118,6 +118,7 @@ final class Catalog {
             if (wikidataPortrait(result,artist,cacheKey)) return save(cacheKey,result);
             throw unavailable;
         }
+        result.put("country", profile.optString("country", ""));
         result.put("type", profile.optString("type", ""));
         result.put("description", profile.optString("disambiguation", ""));
         JSONObject area = profile.optJSONObject("area");
@@ -237,7 +238,7 @@ final class Catalog {
         final String label;
         final String previous;
         switch (kind) {
-            case "artist": type = 0; label = ""; previous = "artist-v3/"; break;
+            case "artist": type = 0; label = ""; previous = "artist-v4/"; break;
             case "album": type = 1; label = album; previous = "album-art-v3/"; break;
             case "track": type = 2; label = title; previous = "track-art-v3/"; break;
             default: throw new IllegalArgumentException("Categoria de imagem desconhecida.");

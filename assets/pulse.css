@@ -19,3 +19,10 @@
 #pulse-news{display:grid;gap:5px;margin-bottom:12px}
 #pulse-news .button{padding:10px 14px;background:var(--selection);font-size:.85rem;display:block;overflow-wrap:anywhere;color:var(--accent-text)}
 .bonus-box .warning{color:#ffda79;font-size:.9rem}
+
+:root.amoled { --bg:#000; --nav:#000; --surface:#070707; --surface-raised:#101010 }
+.amoled body,.amoled #nav { background:#000 }
+.personal {margin:16px 0}
+.personal button,.pulse-box button {margin:4px 5px 4px 0; white-space:normal}
+.pulse-box progress {display:block;width:100%;height:10px;margin:5px 0 12px}
+#dialog details summary {padding:12px 0;cursor:pointer}

@@ -80,15 +80,16 @@ const Pulse=(()=>{
       block("Mais artistas em um dia",p(wide.artists+" em "+fmt(wide.date)))+
       block("Dias com mais reproduções",chart(days.sort((a,b)=>b[1].length-a[1].length).slice(0,5).map(([d,x])=>[fmt(d),x.length])));
   }
-  function predict(rows,m){
-    const recent=makeModel(rows.filter(r=>r[0]>=daysLater(now(),-27)));
-    if(!recent.total)return p("Para projetar o ranking, sincronize as escutas dos últimos 28 dias.");
+  function predict(rows,m,span=30){
+    const choices=[7,30,90].map(n=>act(n+" dias","predict/"+n,n===span)).join("");
+    const recent=makeModel(rows.filter(r=>r[0]>=daysLater(now(),1-span)));
+    if(!recent.total)return choices+p("Nenhuma escuta neste intervalo.");
     const rate=new Map(recent.artists.map(x=>[x.id,x.count]));
-    const projected=m.artists.map(x=>({...x,count:x.count+Math.round((rate.get(x.id)||0)*90/28)})).sort((a,b)=>b.count-a.count);
-    const before=new Map(makeModel(rows.filter(r=>r[0]>=daysLater(now(),-55)&&r[0]<daysLater(now(),-27))).tracks.map(t=>[t.id,t.count]));
+    const projected=m.artists.map(x=>({...x,count:x.count+Math.round((rate.get(x.id)||0)*90/span)})).sort((a,b)=>b.count-a.count);
+    const before=new Map(makeModel(rows.filter(r=>r[0]>=daysLater(now(),1-2*span)&&r[0]<daysLater(now(),1-span))).tracks.map(t=>[t.id,t.count]));
     const picks=recent.tracks.map(t=>({...t,gain:t.count-(before.get(t.id)||0)})).filter(t=>t.gain>0).sort((a,b)=>b.gain-a.gain);
-    return block("Próximo vício",p("Apostas entre as músicas que mais cresceram nos últimos 28 dias em comparação com os 28 anteriores.")+(picks.slice(0,3).map(x=>p(x.name+" · "+x.sub+" (+"+x.gain+")")).join("")||p("Nenhuma faixa cresceu nesse período.")))+
-      block("Top 10 em 90 dias",p("Projeção de reproduções acumuladas se o ritmo dos últimos 28 dias continuar. Lacunas no histórico afetam a estimativa.")+chart(projected.slice(0,10).map(x=>[x.name,x.count])));
+    return choices+p(recent.dates+" de "+span+" dias com escutas · base "+(recent.dates/span>=.7?"ampla":recent.dates/span>=.3?"parcial":"limitada"))+block("Próximo vício",p("Apostas entre as músicas que mais cresceram nos últimos "+span+" dias em comparação com os "+span+" anteriores.")+(picks.slice(0,3).map(x=>p(x.name+" · "+x.sub+" (+"+x.gain+")")).join("")||p("Nenhuma faixa cresceu nesse período.")))+
+      block("Top 10 em 90 dias",p("Projeção de reproduções acumuladas se o ritmo dos últimos "+span+" dias continuar. Lacunas no histórico afetam a estimativa.")+chart(projected.slice(0,10).map(x=>[x.name,x.count])));
   }
   function past(rows){
     const ref=now(),first=new Map(),same=[];
@@ -157,6 +158,8 @@ const Pulse=(()=>{
   function ask(question,archive,plan){
     const q=cleanSearch(question),m=archive.model;
     if(!m.total)return;
+    const local=typeof MusicLab!=="undefined"&&MusicLab.ask(q,archive.rows);
+    if(local)return {text:local};
     const pref=question.match(/^lembre (?:que )?(?:eu )?(?:gosto de|adoro|prefiro) (.+)$/i);
     if(pref){
       if(!readMemory("dialogue").length)return {text:"Ative Memória no Chat para guardar sua preferência."};
@@ -200,13 +203,13 @@ const Pulse=(()=>{
     let sum=0,n=0;
     for(const t of m.tracks){
       const demo=known.get(key(t.sub));
-      const y=Number(trackCatalog.get(t.id)?.release?.slice(0,4))||(isDemo()&&demo?.tracks.includes(t.name)?demo.year:0);
+      const y=Number(releaseDates.get(t.id)?.slice(0,4))||(isDemo()&&demo?.tracks.includes(t.name)?demo.year:0);
       if(!y||y>year)continue;
       sum+=year-y;n++;
       const d=Math.floor(y/10)*10;
       decades.set(d,(decades.get(d)||0)+1);
     }
-    return block(n?(sum/n).toFixed(1).replace(".",",")+" anos em média":"Ainda sem datas",p(n+" de "+m.tracks.length+" faixas distintas com ano disponível. "+(isDemo()?"O exemplo usa o ano do álbum.":"O cálculo usa anos de lançamento identificados nesta sessão."))+chart([...decades].sort().map(([d,n])=>["Década de "+d,n]))+
+    return block(n?(sum/n).toFixed(1).replace(".",",")+" anos em média":"Ainda sem datas",p(n+" de "+m.tracks.length+" faixas distintas com ano disponível. "+(isDemo()?"O exemplo usa o ano do álbum.":"O cálculo usa anos de lançamento salvos no aparelho."))+chart([...decades].sort().map(([d,n])=>["Década de "+d,n]))+
       (native?act("Consultar 10 faixas no MusicBrainz","years",true):p("A consulta de lançamentos está disponível no Android.")));
   }
   let ticket=0;
@@ -225,19 +228,19 @@ const Pulse=(()=>{
     const {rows,model:m}=await completeHistory();
     if(!m.total)return toast("Importe seu histórico primeiro.");
     if(id==="years"){
-      const batch=m.tracks.filter(t=>!trackCatalog.has(t.id)).slice(0,10);
-      if(!batch.length)return modal("Idade musical",age(m)+p("Todas as faixas já foram consultadas nesta sessão."));
+      const batch=m.tracks.filter(t=>!releaseDates.has(t.id)&&!trackCatalog.has(t.id)).slice(0,10);
+      if(!batch.length)return modal("Idade musical",age(m)+p("Não há novas faixas para consultar."));
       let i=0;
       for(const t of batch){
         if(!dialog.open||ticket!==token)return;
         modal("Idade musical",p("Consultando "+(++i)+" de "+batch.length+" · "+t.name));
-        try{trackCatalog.set(t.id,await call("trackCatalog",{title:t.name,artist:t.sub,album:t.entry[4]}));}
+        try{cacheRecording(t.id,await call("trackCatalog",{title:t.name,artist:t.sub,album:t.entry[4]}));}
         catch{trackCatalog.set(t.id,{failed:true});}
       }
       if(dialog.open&&ticket===token)return open("age");
       return;
     }
-    const views={dna:()=>profile(m),records:()=>records(rows,m),predict:()=>predict(rows,m),age:()=>age(m),
+    const views={dna:()=>MusicLab.dna(rows,arg)+profile(m),records:()=>records(rows,m),predict:()=>predict(rows,m,[7,30,90].includes(+arg)?+arg:30),age:()=>age(m),
       past:()=>past(rows),eras:()=>soundtrack(rows),lost:()=>forgotten(rows),week:()=>report(rows,+arg||0),
       roast:()=>roast(m).map((line,i)=>block(["Seu fã-clube","No repeat","Relógio musical"][i],p(line))).join(""),
       without:()=>{

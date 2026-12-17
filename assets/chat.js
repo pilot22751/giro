@@ -504,7 +504,8 @@ function chatScreen() {
   const example=isDemo()?"Billie Eilish":model && model.artists[0] ? model.artists[0].name : "um artista";
   const suggestions=["Gráfico dos meus artistas este mês","Como seria sem "+example+"?","Quem mais subiu no ranking entre as semanas?",`Qual a porcentagem de streams de ${example}?`,
     "Qual foi meu dia recorde?", "Em qual dia da semana mais ouvi música?", "Qual foi minha maior pausa?",
-    "Quais artistas descobri neste mês?"];
+    "Quais artistas descobri neste mês?","Quais artistas estou deixando de ouvir?",
+    "Qual música representa cada ano?", "Quais faixas merecem uma segunda chance?"];
   return welcome("Chat musical",online?"Converse sobre sua música com a NVIDIA.":"Seu histórico responde, mesmo offline.")+listenNote(info)+insightDeck()+
     `<section class="chat-shell"><div class="chat-top"><span class="tile-icon">${icon("chat")}</span><div><h2>Conversa com o Giro</h2>
       <p>${online?"NVIDIA ativa · Estatísticas calculadas no aparelho":"Modo offline · Cálculos no aparelho"}</p></div>

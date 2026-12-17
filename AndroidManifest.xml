@@ -1,10 +1,13 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
-    package="fm.giro.plus" android:versionCode="8" android:versionName="4.0.0">
+    package="fm.giro.plus" android:versionCode="11" android:versionName="4.1.0">
     <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="34" />
     <uses-permission android:name="android.permission.INTERNET"/>
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/>
     <queries><package android:name="com.spotify.music"/></queries>
     <application android:label="Giro 4" android:icon="@drawable/ic_giro" android:roundIcon="@drawable/ic_giro"
         android:theme="@style/AppTheme" android:allowBackup="false" android:usesCleartextTraffic="false">
+        <service android:name="fm.giro.diario.ListenJob" android:permission="android.permission.BIND_JOB_SERVICE" android:exported="true"/>
         <activity android:name="fm.giro.diario.MainActivity" android:exported="true"
             android:configChanges="orientation|screenLayout|screenSize|keyboardHidden"
             android:windowSoftInputMode="adjustResize">
